@@ -9,7 +9,7 @@ pub mod hints;
 pub mod line_edit;
 mod parser;
 
-pub use parser::VimParser;
+pub use parser::{VimParser, Y_TIMEOUT};
 
 /// `f`, `F`, `t`, `T`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,8 +120,6 @@ pub enum ReviewKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PickKind {
     Headings,
-    Figures,
-    Tables,
     Equations,
     Citations,
     Comments,
@@ -135,6 +133,8 @@ pub enum PickKind {
     Marks,
     /// Places jumped from, newest first (`Ctrl-o` walks them).
     Jumps,
+    /// Figure and table captions together (`Space f g`).
+    Captions,
 }
 
 /// Markup, Final or Original, as the leader menu sets them.
@@ -172,10 +172,14 @@ pub enum LeaderCmd {
     Toggle(UiToggle),
     /// Copy the full references of the citation under the cursor.
     CopyReference,
-    /// Open the command line with `:w <name>.md`, to save a copy.
-    SaveAs,
     /// Open the document in the app the system opens it with (Word).
     OpenFile,
+    /// `Space y y`: the Better BibTeX citekey of the cited work.
+    CopyCitekey,
+    /// `Space p`: every option and its value.
+    Settings,
+    /// `Space r t`: light or dark background.
+    ToggleTheme,
     /// The last list again, with what was typed in it.
     Resume,
     /// Grep for the word under the cursor.
@@ -221,9 +225,35 @@ pub enum Scroll {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextObject {
-    Word { around: bool, big: bool },
-    Sentence { around: bool },
-    Paragraph { around: bool },
+    Word {
+        around: bool,
+        big: bool,
+    },
+    Sentence {
+        around: bool,
+    },
+    Paragraph {
+        around: bool,
+    },
+    /// `gi"` in visual mode: inside double quotes.
+    Quote,
+    /// `gi(`: inside parentheses.
+    Paren,
+    /// `gi[`: inside brackets.
+    Bracket,
+    /// `gi{`: inside braces.
+    Brace,
+}
+
+/// Which key table the parser reads a key with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyMode {
+    /// Reading: the page scrolls, no cursor shows (Zotero Vim Plus's normal mode).
+    Normal,
+    /// `c`: a cursor and Vim's motions.
+    Cursor,
+    /// `v`: a selection.
+    Visual,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -304,10 +334,6 @@ pub enum Command {
     CopyDocument,
     /// `zc`, `zo`, `za`, `zM`, ...
     Fold(Fold),
-    /// `s` (labels on matches of typed text) or `S` (labels on block starts).
-    Label {
-        structural: bool,
-    },
     /// `:`
     CommandLine,
     /// `Space r r`: Markup → Final → Original.
@@ -329,6 +355,33 @@ pub enum Command {
     Window(WindowCmd),
     /// What the leader menu (`Space`) runs.
     Leader(LeaderCmd),
+    /// `h` / `l`: the previous or next page.
+    Page {
+        forward: bool,
+        count: Option<usize>,
+    },
+    /// `c`: show a cursor.
+    EnterCursor,
+    /// `C` / `V`: labels on the screen; the chosen spot starts cursor or
+    /// visual mode.
+    Flash {
+        visual: bool,
+    },
+    /// `f`: labels on every visible link, citation, comment, note, figure
+    /// and table.
+    Hints,
+    /// `Enter`: the selected item's default action.
+    Activate,
+    /// `y` (the selected item) and `yy` (a comment's text).
+    YankItem {
+        comment: bool,
+    },
+    /// `dm{x}`
+    DeleteMark(char),
+    /// `dM`
+    DeleteAllMarks,
+    /// `#` in visual mode: search for the selection.
+    SearchSelection,
 }
 
 /// Fold commands. See `docs/superpowers/specs/2026-12-15-vim-plus-design.md`.
@@ -381,6 +434,12 @@ pub enum PendingKind {
     Yank,
     /// `Ctrl-w` waiting for its window command.
     Window,
+    /// `d` in normal mode: `dm{x}` or `dM`.
+    Delete,
+    /// `dm`: the mark to delete.
+    DeleteMark,
+    /// `gi` in visual mode: `w " ( [ {`.
+    GInner,
     /// `Space` (group `None`), or `Space` and a group key.
     Leader {
         group: Option<char>,

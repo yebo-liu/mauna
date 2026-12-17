@@ -5,10 +5,12 @@ use std::collections::BTreeSet;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::labels::{self, LabelSession};
+use super::labels::{self, LabelSession, Then};
 use super::marks::{JumpList, Marks};
+use super::review::{Selection, Target};
 use super::search::{Prompt, SearchState};
 use super::{fold, review, select, text};
+use crate::layout::Anchor;
 use crate::layout::{search, DocLayout, Pos, Query, TextPos};
 use crate::vim::line_edit::{Edit, LineEdit};
 use crate::vim::{Command, FindKind, Motion, Scroll, TextObject, VisualKind, YankTarget};
@@ -39,14 +41,18 @@ pub enum Outcome {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
+    /// Reading: the view scrolls and the cursor is hidden (it stays on the
+    /// selected item or near the top of the screen).
     Normal,
+    /// `c`: the cursor shows and Vim's motions move it.
+    Cursor,
     Visual {
         kind: VisualKind,
         anchor: Pos,
     },
     /// Typing a search (`/` or `?`).
     Prompt,
-    /// Choosing a jump label (`s`, `S`).
+    /// Choosing a label (`C`, `V`, `f`).
     Label,
 }
 
@@ -61,6 +67,8 @@ pub struct ReaderState {
     pub height: u16,
     pub scrolloff: u16,
     pub mode: Mode,
+    /// The item selected in normal mode (`]a`, `]s`, `f`).
+    pub selection: Option<Selection>,
     pub marks: Marks,
     pub jumps: JumpList,
     pub search: SearchState,
@@ -88,6 +96,7 @@ impl ReaderState {
             height: 1,
             scrolloff,
             mode: Mode::Normal,
+            selection: None,
             marks: Marks::default(),
             jumps: JumpList::default(),
             search: SearchState {
@@ -106,6 +115,77 @@ impl ReaderState {
     /// Scrolloff in use: never more than half the window.
     fn so(&self) -> usize {
         (self.scrolloff as usize).min((self.height as usize).saturating_sub(1) / 2)
+    }
+
+    /// The selection and the anchors it covers (none for a heading, figure,
+    /// table or equation). None when nothing is selected or the layout no
+    /// longer has it.
+    pub fn selected(&self, l: &DocLayout) -> Option<(Selection, Vec<Anchor>)> {
+        let sel = self.selection?;
+        l.blocks.get(sel.at.block)?;
+        let anchors = match sel.target {
+            Target::Review(kind) => review::at(l, sel.at)
+                .into_iter()
+                .filter(|a| review::kinds(kind).contains(&a.kind))
+                .collect(),
+            Target::Heading => Vec::new(),
+        };
+        Some((sel, anchors))
+    }
+
+    /// In normal mode, put the hidden cursor where actions start: on the
+    /// selection while it is on screen, else (dropping the selection) on the
+    /// first line of text below the top margin.
+    pub fn park(&mut self, l: &DocLayout) {
+        if self.mode != Mode::Normal || l.is_empty() {
+            return;
+        }
+        let bottom = (self.top + self.height as usize).min(l.lines.len());
+        if let Some(sel) = self.selection {
+            let pos = l.screen_pos(sel.at);
+            if (self.top..bottom).contains(&pos.line) && l.blocks.get(sel.at.block).is_some() {
+                self.cursor = pos;
+                self.want_col = pos.col;
+                return;
+            }
+            self.selection = None;
+        }
+        let (lo, hi) = self.cursor_band(l);
+        let line = (lo..=hi)
+            .find(|&i| l.lines[i].block.is_some())
+            .unwrap_or(lo);
+        self.cursor = first_non_blank(l, line);
+        self.want_col = self.cursor.col;
+    }
+
+    /// Select the item at the cursor after a `]x` or heading move.
+    fn select_here(&mut self, l: &DocLayout, target: Target) {
+        let mut at = l.text_pos(self.cursor);
+        if target == Target::Heading {
+            at.ch = 0;
+        }
+        self.selection = Some(Selection { target, at });
+    }
+
+    /// `h` / `l`: one page back or forward. A page is one screen less two
+    /// lines.
+    fn page(&mut self, l: &DocLayout, forward: bool, count: Option<usize>) -> Outcome {
+        let n = count.unwrap_or(1).max(1);
+        let h = self.height as usize;
+        let full = l.lines.len().saturating_sub(h);
+        let from_top = self.top;
+        let step = h.saturating_sub(2).max(1) * n;
+        self.top = if forward {
+            (self.top + step).min(full)
+        } else {
+            self.top.saturating_sub(step)
+        };
+        self.park(l);
+        if self.top != from_top {
+            Outcome::Animate { from_top }
+        } else {
+            Outcome::None
+        }
     }
 
     pub fn set_height(&mut self, l: &DocLayout, height: u16) {
@@ -357,15 +437,31 @@ impl ReaderState {
             | Command::OpenInZotero
             | Command::Window(_)
             | Command::Leader(_) => return Outcome::App(cmd),
-            Command::Label { structural } if !l.is_empty() => {
-                return self.start_labels(l, structural)
+            Command::Flash { visual } if !l.is_empty() => {
+                return self.start_labels(l, if visual { Then::Visual } else { Then::Cursor })
             }
+            Command::Hints if !l.is_empty() => {
+                return self.start_labels(l, Then::Select(Vec::new()))
+            }
+            Command::Activate | Command::YankItem { .. } => return Outcome::App(cmd),
             _ if l.is_empty() => return Outcome::None,
             _ => {}
         }
         match cmd {
+            Command::Move { motion, count } if self.mode == Mode::Normal => {
+                self.normal_move(l, motion, count)
+            }
             Command::Move { motion, count } => self.do_move(l, motion, count),
-            Command::Scroll { scroll, count } => self.do_scroll(l, scroll, count),
+            Command::Scroll { scroll, count } => {
+                let out = self.do_scroll(l, scroll, count);
+                if !matches!(
+                    scroll,
+                    Scroll::CursorCenter | Scroll::CursorTop | Scroll::CursorBottom
+                ) {
+                    self.park(l);
+                }
+                out
+            }
             Command::Yank { target, count } => self.yank(l, target, count),
             Command::SelectObject(obj) => self.select_object(l, obj),
             Command::Visual(kind) => {
@@ -459,10 +555,16 @@ impl ReaderState {
                 Outcome::None
             }
             Command::Escape => {
-                if matches!(self.mode, Mode::Visual { .. }) {
-                    self.mode = Mode::Normal;
-                } else {
-                    self.highlight = false;
+                match self.mode {
+                    Mode::Visual { .. } | Mode::Cursor => {
+                        self.mode = Mode::Normal;
+                        self.park(l);
+                    }
+                    _ => {
+                        self.highlight = false;
+                        self.selection = None;
+                        self.park(l);
+                    }
                 }
                 Outcome::None
             }
@@ -473,8 +575,43 @@ impl ReaderState {
                 }
                 Err(e) => Outcome::Message(e),
             },
-            // Labels: part 2, task 4.
-            Command::Label { .. } => Outcome::None,
+            Command::Page { forward, count } => self.page(l, forward, count),
+            Command::EnterCursor => {
+                self.mode = Mode::Cursor;
+                Outcome::None
+            }
+            Command::DeleteMark(c) => {
+                self.marks.remove(c);
+                Outcome::None
+            }
+            Command::DeleteAllMarks => {
+                self.marks.clear();
+                Outcome::None
+            }
+            Command::SearchSelection => {
+                let Some((a, b, kind)) = self.selection() else {
+                    return Outcome::None;
+                };
+                let text = select::visual_range(l, a, b, kind)
+                    .map(|(s, e)| select::text(l, s, e))
+                    .unwrap_or_default();
+                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                self.mode = Mode::Normal;
+                if text.is_empty() {
+                    return Outcome::None;
+                }
+                let mut q = Query::new(&text);
+                q.case_sensitive = false;
+                self.search.push_history(&text);
+                self.search.set_query(l, q);
+                self.search.forward = true;
+                self.highlight = true;
+                self.search_step(l, true, 1)
+            }
+            Command::Flash { .. }
+            | Command::Hints
+            | Command::Activate
+            | Command::YankItem { .. } => Outcome::None,
             Command::Quit
             | Command::ToggleHelp
             | Command::ToggleOutline
@@ -489,6 +626,47 @@ impl ReaderState {
             | Command::OpenInZotero
             | Command::Window(_)
             | Command::Leader(_) => Outcome::None,
+        }
+    }
+
+    /// A move in normal mode: `]x` and heading moves select what they reach;
+    /// `{` `}` bring the previous or next paragraph to the top; the rest move
+    /// the hidden cursor and the view follows.
+    fn normal_move(&mut self, l: &DocLayout, motion: Motion, count: Option<usize>) -> Outcome {
+        match motion {
+            Motion::Review { kind, .. } => {
+                let out = self.do_move(l, motion, count);
+                if out == Outcome::None {
+                    self.select_here(l, Target::Review(kind));
+                }
+                out
+            }
+            Motion::SectionFwd | Motion::SectionBack => {
+                let from = self.cursor;
+                let out = self.do_move(l, motion, count);
+                if self.cursor != from {
+                    self.select_here(l, Target::Heading);
+                }
+                out
+            }
+            Motion::ParaFwd | Motion::ParaBack => {
+                let n = count.unwrap_or(1).max(1);
+                let from = l.snap(self.top + self.so(), 0);
+                let to = if motion == Motion::ParaFwd {
+                    text::para_fwd(l, from, n)
+                } else {
+                    text::para_back(l, from, n)
+                };
+                let full = l.lines.len().saturating_sub(self.height as usize);
+                self.top = to.line.saturating_sub(self.so()).min(full);
+                self.selection = None;
+                self.park(l);
+                Outcome::None
+            }
+            _ => {
+                self.selection = None;
+                self.do_move(l, motion, count)
+            }
         }
     }
 
@@ -884,19 +1062,23 @@ impl ReaderState {
         self.search_step(l, p.forward, 1)
     }
 
-    /// `s` or `S`: start choosing a jump label.
-    fn start_labels(&mut self, l: &DocLayout, structural: bool) -> Outcome {
-        let labels = if structural {
-            labels::block_labels(l, self.top, self.height as usize, self.cursor)
-        } else {
-            Vec::new()
+    /// Start choosing a label: on typed characters (`C`, `V`), or on the
+    /// visible items (`f`, given `Then::Select`).
+    fn start_labels(&mut self, l: &DocLayout, then: Then) -> Outcome {
+        let rows = self.height as usize;
+        let (structural, labels, then) = match then {
+            Then::Select(_) => {
+                let (labels, items) = labels::item_labels(l, self.top, rows);
+                (true, labels, Then::Select(items))
+            }
+            then => (false, Vec::new(), then),
         };
         if structural && labels.is_empty() {
             return Outcome::Message("No targets".into());
         }
         let prev = match self.mode {
-            Mode::Visual { .. } => self.mode,
-            _ => Mode::Normal,
+            Mode::Label => Mode::Normal,
+            mode => mode,
         };
         self.labels = Some(LabelSession {
             structural,
@@ -904,6 +1086,7 @@ impl ReaderState {
             matches: Vec::new(),
             labels,
             prev,
+            then,
         });
         self.mode = Mode::Label;
         Outcome::None
@@ -924,10 +1107,24 @@ impl ReaderState {
         };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let jump = |me: &mut Self, s: &LabelSession, pos: Pos| {
-            me.mode = s.prev;
             me.record_jump(l);
             me.cursor = pos;
             me.want_col = pos.col;
+            me.mode = match &s.then {
+                Then::Cursor => Mode::Cursor,
+                Then::Visual => Mode::Visual {
+                    kind: VisualKind::Char,
+                    anchor: pos,
+                },
+                Then::Select(items) => {
+                    let i = s.labels.iter().position(|t| t.pos == pos);
+                    me.selection = i.and_then(|i| items.get(i)).copied();
+                    me.mode = Mode::Normal;
+                    me.clamp_view(l);
+                    me.park(l);
+                    return Outcome::App(Command::Activate);
+                }
+            };
             me.clamp_view(l);
             Outcome::None
         };

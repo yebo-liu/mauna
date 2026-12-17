@@ -132,6 +132,8 @@ pub struct App {
     which_key_delay: Duration,
     /// When the pending key sequence started waiting, for which-key.
     pending_since: Option<Instant>,
+    /// When a `y` started waiting for a second `y`.
+    y_since: Option<Instant>,
     /// The which-key panel is showing.
     show_hints: bool,
     /// Colour, images or the width changed: rebuild the layout.
@@ -188,6 +190,7 @@ impl App {
             which_key: config.display.which_key(),
             which_key_delay: Duration::from_millis(config.display.which_key_delay()),
             pending_since: None,
+            y_since: None,
             show_hints: false,
             relayout_needed: false,
             startup: Some(Startup {
@@ -362,7 +365,34 @@ impl App {
         let quit = self.handle_key_inner(key);
         self.sync_layout();
         self.update_hint_timer();
+        if !self.parser.flushable() {
+            self.y_since = None;
+        } else if self.y_since.is_none() {
+            self.y_since = Some(Instant::now());
+        }
         quit
+    }
+
+    /// Time left before a waiting `y` acts alone.
+    fn y_wait(&self) -> Option<Duration> {
+        self.y_since
+            .map(|since| crate::vim::Y_TIMEOUT.saturating_sub(since.elapsed()))
+    }
+
+    /// A `y` waited long enough: act as `y` alone.
+    fn flush_y(&mut self) -> bool {
+        self.y_since = None;
+        self.pending.clear();
+        self.update_hint_timer();
+        match self.parser.flush() {
+            Some(cmd) => {
+                let outcome = self.reader.apply(&self.layout, cmd);
+                let quit = self.handle_outcome(outcome);
+                self.sync_layout();
+                quit
+            }
+            None => false,
+        }
     }
 
     fn handle_key_inner(&mut self, key: KeyEvent) -> bool {
@@ -415,10 +445,7 @@ impl App {
         } else if self.vim {
             match self.custom.get(&binding(key)).copied() {
                 Some(action) if self.parser.is_idle() => self.run_action(action),
-                _ => match self
-                    .parser
-                    .feed(key, matches!(self.reader.mode, Mode::Visual { .. }))
-                {
+                _ => match self.parser.feed(key, self.key_mode()) {
                     Feed::Pending(keys) => {
                         self.pending = keys;
                         return false;
@@ -667,6 +694,16 @@ impl App {
         false
     }
 
+    /// The key table the reader's mode reads keys with.
+    fn key_mode(&self) -> crate::vim::KeyMode {
+        use crate::vim::KeyMode;
+        match self.reader.mode {
+            Mode::Visual { .. } => KeyMode::Visual,
+            Mode::Normal => KeyMode::Normal,
+            _ => KeyMode::Cursor,
+        }
+    }
+
     /// Start or stop the which-key timer after a key.
     fn update_hint_timer(&mut self) {
         let waiting = self.vim
@@ -710,7 +747,7 @@ impl App {
             }
         }
         entries.extend(
-            hints::hints(kind)
+            hints::hints(kind, self.key_mode())
                 .iter()
                 .map(|h| (h.keys.to_string(), h.desc.to_string())),
         );
@@ -807,14 +844,22 @@ fn run_app<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()> 
         }
         let wait = if app.anim.is_some() {
             Duration::from_millis(16)
-        } else if let Some(hint) = app.hint_wait() {
-            hint
         } else {
-            Duration::from_secs(60)
+            [app.hint_wait(), app.y_wait()]
+                .into_iter()
+                .flatten()
+                .min()
+                .unwrap_or(Duration::from_secs(60))
         };
         if !event::poll(wait)? {
             if app.hint_wait().is_some_and(|w| w.is_zero()) {
                 app.show_hints = true;
+                dirty = true;
+            }
+            if app.y_wait().is_some_and(|w| w.is_zero()) {
+                if app.flush_y() {
+                    return Ok(());
+                }
                 dirty = true;
             }
             continue;

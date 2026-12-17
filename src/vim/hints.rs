@@ -1,6 +1,7 @@
 //! Which-key tables: what may follow each pending prefix, in plain words.
+//! The keys follow Zotero Vim Plus; doxx's own groups use keys it leaves free.
 
-use super::PendingKind;
+use super::{KeyMode, PendingKind};
 
 /// One possible continuation: the keys to type after the prefix and what they do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,22 +14,54 @@ const fn h(keys: &'static str, desc: &'static str) -> Hint {
     Hint { keys, desc }
 }
 
+/// `g` in normal mode.
 const G: &[Hint] = &[
-    h("g", "First line, or line N"),
+    h("g", "First page"),
+    h("d", "Reference-list entry or note"),
+    h("z", "Cited work in Zotero"),
+    h("x", "Open link or DOI"),
+    h("r", "Where this work is cited"),
+];
+
+/// `g` in cursor mode: the motions too.
+const G_CURSOR: &[Hint] = &[
+    h("g", "Start of document"),
     h("e", "End of previous word"),
     h("E", "End of previous WORD"),
     h("j", "Down a line"),
     h("k", "Up a line"),
-    h("r", "Where this work is cited"),
-    h("x", "Open link or cited work"),
-    h("d", "Bibliography entry or note"),
+    h("d", "Reference-list entry or note"),
     h("z", "Cited work in Zotero"),
+    h("x", "Open link or DOI"),
+    h("r", "Where this work is cited"),
+];
+
+/// `g` in visual mode.
+const G_VISUAL: &[Hint] = &[
+    h("g", "Start of document"),
+    h("e", "End of previous word"),
+    h("E", "End of previous WORD"),
+    h("j", "Down a line"),
+    h("k", "Up a line"),
+    h("i", "+inside word, quotes, brackets"),
+    h("d", "Reference-list entry or note"),
+    h("z", "Cited work in Zotero"),
+    h("x", "Open link or DOI"),
+    h("r", "Where this work is cited"),
+];
+
+const G_INNER: &[Hint] = &[
+    h("w", "Word"),
+    h("\"", "Inside quotes"),
+    h("(", "Inside parentheses"),
+    h("[", "Inside brackets"),
+    h("{", "Inside braces"),
 ];
 
 const Z: &[Hint] = &[
-    h("z", "Cursor line to middle"),
-    h("t", "Cursor line to top"),
-    h("b", "Cursor line to bottom"),
+    h("z", "To the middle"),
+    h("t", "To the top"),
+    h("b", "To the bottom"),
     h("c", "Close fold"),
     h("o", "Open fold"),
     h("a", "Toggle fold"),
@@ -46,132 +79,106 @@ const Z: &[Hint] = &[
 const BIG_Z: &[Hint] = &[h("Z", "Quit"), h("Q", "Quit")];
 
 const BRACKET_BACK: &[Hint] = &[
-    h("[", "Previous section"),
+    h("s", "Previous heading"),
+    h("[", "Previous heading"),
+    h("a", "Previous comment"),
     h("f", "Previous figure"),
     h("t", "Previous table"),
-    h("e", "Previous equation"),
     h("r", "Previous citation"),
     h("n", "Previous note"),
     h("c", "Previous change"),
     h("h", "Previous change (hunk)"),
-    h("a", "Previous comment"),
+    h("e", "Previous equation"),
     h("u", "Previous link"),
 ];
 
 const BRACKET_FWD: &[Hint] = &[
-    h("]", "Next section"),
+    h("s", "Next heading"),
+    h("]", "Next heading"),
+    h("a", "Next comment"),
     h("f", "Next figure"),
     h("t", "Next table"),
-    h("e", "Next equation"),
     h("r", "Next citation"),
     h("n", "Next note"),
     h("c", "Next change"),
     h("h", "Next change (hunk)"),
-    h("a", "Next comment"),
+    h("e", "Next equation"),
     h("u", "Next link"),
 ];
 
-/// The leader menu, `Space`. Groups start with `+`. `SPC` is the space bar.
-/// Keys LazyVim has mean the same here (`e`, `x x`, `c s`, `u w`, `f o`...).
+const DELETE: &[Hint] = &[h("m", "+delete a mark"), h("M", "Delete all marks")];
+
+const DELETE_MARK: &[Hint] = &[h("a-z", "Mark to delete")];
+
+/// The leader menu, `Space`, as in Zotero Vim Plus. Groups start with `+`.
 const LEADER: &[Hint] = &[
-    h("SPC", "Find heading"),
-    h("/", "Grep the text"),
-    h(":", "Command line"),
-    h("?", "All keys"),
-    h("e", "Outline (explorer)"),
-    h("o", "Outline"),
-    h("s", "+search lists"),
-    h("x", "+review list (Trouble)"),
-    h("r", "+review"),
-    h("z", "+zotero & citations"),
-    h("c", "+contents"),
-    h("f", "+file"),
-    h("u", "+ui toggles"),
+    h("/", "All keys"),
+    h("e", "Outline"),
+    h("m", "Marks"),
+    h("o", "Open in Word (system app)"),
+    h("p", "Settings"),
+    h("q", "Quit"),
+    h("f", "+find lists"),
+    h("r", "+reading view"),
     h("y", "+yank"),
     h("w", "+windows"),
-    h("q", "+quit"),
+    h("z", "+zotero & citations"),
+    h("u", "+ui toggles"),
 ];
 
-const LEADER_SEARCH: &[Hint] = &[
-    h("s", "Headings (symbols)"),
-    h("f", "Figures"),
-    h("t", "Tables"),
-    h("e", "Equations"),
+const LEADER_FIND: &[Hint] = &[
+    h("h", "Headings"),
+    h("g", "Figure and table captions"),
     h("c", "Citations"),
     h("a", "Comments"),
     h("n", "Notes"),
     h("l", "Links"),
-    h("g", "Grep the text"),
-    h("b", "Grep the text"),
-    h("w", "Grep word under cursor"),
-    h("m", "Marks"),
+    h("e", "Equations"),
     h("j", "Jumps"),
-    h("R", "Resume last list"),
-    h("k", "Keys"),
-    h("h", "Help"),
+    h("/", "Grep the text"),
+    h("w", "Grep the word"),
+    h("r", "Last list again"),
 ];
+
+const LEADER_READ: &[Hint] = &[
+    h("r", "Cycle markup, final, original"),
+    h("m", "Markup"),
+    h("f", "Final"),
+    h("o", "Original"),
+    h("n", "Review sidebar"),
+    h("c", "Sidebar: changes"),
+    h("a", "Sidebar: comments"),
+    h("t", "Light or dark theme"),
+];
+
+const LEADER_YANK: &[Hint] = &[
+    h("y", "Citekey"),
+    h("r", "Citation's references"),
+    h("d", "Whole document"),
+];
+
+const LEADER_WINDOW: &[Hint] = &[h("h", "Text"), h("l", "Sidebar"), h("w", "Other window")];
 
 const LEADER_ZOTERO: &[Hint] = &[
     h("z", "Show cited work in Zotero"),
     h("o", "Open DOI or link"),
     h("d", "Reference-list entry"),
     h("r", "Where this work is cited"),
-    h("k", "Full references"),
+    h("k", "Details"),
     h("y", "Copy references"),
-    h("c", "All citations"),
     h("m", "Missing from reference list"),
-];
-
-const LEADER_REVIEW: &[Hint] = &[
-    h("r", "Cycle markup, final, original"),
-    h("m", "Markup"),
-    h("f", "Final"),
-    h("o", "Original"),
-    h("s", "Sidebar"),
-    h("c", "Sidebar: changes"),
-    h("a", "Sidebar: comments"),
-    h("n", "Sidebar: notes"),
-];
-
-const LEADER_LIST: &[Hint] = &[h("x", "Review sidebar")];
-
-const LEADER_CONTENTS: &[Hint] = &[h("s", "Outline (symbols)")];
-
-const LEADER_FILE: &[Hint] = &[
-    h("o", "Open in Word (system app)"),
-    h("s", "Save as Markdown, text... (:w)"),
 ];
 
 const LEADER_UI: &[Hint] = &[
     h("w", "Text width: full or capped"),
-    h("z", "Text width: full or capped"),
     h("c", "Colour"),
-    h("b", "Light or dark background"),
+    h("i", "Pictures"),
     h("l", "Line numbers"),
     h("L", "Relative line numbers"),
-    h("i", "Pictures"),
     h("h", "Search highlights"),
-    h("r", "Clear search highlights"),
     h("S", "Smooth scrolling"),
     h("k", "Which-key popup"),
 ];
-
-const LEADER_YANK: &[Hint] = &[
-    h("y", "Line"),
-    h("p", "Paragraph"),
-    h("r", "Citation's references"),
-    h("d", "Whole document"),
-];
-
-const LEADER_WINDOW: &[Hint] = &[
-    h("w", "Other window"),
-    h("h", "Text"),
-    h("l", "Sidebar"),
-    h("p", "Previous window"),
-    h("d", "Close sidebar"),
-];
-
-const LEADER_QUIT: &[Hint] = &[h("q", "Quit")];
 
 const WINDOW: &[Hint] = &[
     h("w", "Other window"),
@@ -227,13 +234,19 @@ const YANK: &[Hint] = &[
     h("ap", "Paragraph"),
 ];
 
-/// The continuations of `kind`. For [`PendingKind::Mark`] and
-/// [`PendingKind::Quote`] only the static part (an `a-z` entry, and the last
-/// jump for quotes); the app adds the marks that are set. Empty for
-/// [`PendingKind::Find`], where any character follows.
-pub fn hints(kind: PendingKind) -> &'static [Hint] {
+/// The continuations of `kind` in `mode`. For [`PendingKind::Mark`],
+/// [`PendingKind::Quote`] and [`PendingKind::DeleteMark`] only the static
+/// part (an `a-z` entry, and the last jump for quotes); the app adds the
+/// marks that are set. Empty for [`PendingKind::Find`], where any character
+/// follows.
+pub fn hints(kind: PendingKind, mode: KeyMode) -> &'static [Hint] {
     match kind {
-        PendingKind::G => G,
+        PendingKind::G => match mode {
+            KeyMode::Normal => G,
+            KeyMode::Cursor => G_CURSOR,
+            KeyMode::Visual => G_VISUAL,
+        },
+        PendingKind::GInner => G_INNER,
         PendingKind::Z => Z,
         PendingKind::BigZ => BIG_Z,
         PendingKind::Bracket { forward: false } => BRACKET_BACK,
@@ -241,6 +254,8 @@ pub fn hints(kind: PendingKind) -> &'static [Hint] {
         PendingKind::Mark => MARK,
         PendingKind::Quote { exact: false } => QUOTE_LINE,
         PendingKind::Quote { exact: true } => QUOTE_EXACT,
+        PendingKind::Delete => DELETE,
+        PendingKind::DeleteMark => DELETE_MARK,
         PendingKind::Find => &[],
         PendingKind::Object { around: false } => INNER,
         PendingKind::Object { around: true } => AROUND,
@@ -248,16 +263,12 @@ pub fn hints(kind: PendingKind) -> &'static [Hint] {
         PendingKind::Window => WINDOW,
         PendingKind::Leader { group } => match group {
             None => LEADER,
-            Some('s') => LEADER_SEARCH,
-            Some('z') => LEADER_ZOTERO,
-            Some('r') => LEADER_REVIEW,
-            Some('u') => LEADER_UI,
+            Some('f') => LEADER_FIND,
+            Some('r') => LEADER_READ,
             Some('y') => LEADER_YANK,
             Some('w') => LEADER_WINDOW,
-            Some('x') => LEADER_LIST,
-            Some('c') => LEADER_CONTENTS,
-            Some('f') => LEADER_FILE,
-            Some('q') => LEADER_QUIT,
+            Some('z') => LEADER_ZOTERO,
+            Some('u') => LEADER_UI,
             Some(_) => &[],
         },
     }
@@ -269,31 +280,72 @@ mod tests {
     use crate::vim::{Feed, VimParser};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    const KINDS: [PendingKind; 24] = [
-        PendingKind::G,
-        PendingKind::Z,
-        PendingKind::BigZ,
-        PendingKind::Bracket { forward: false },
-        PendingKind::Bracket { forward: true },
-        PendingKind::Mark,
-        PendingKind::Quote { exact: false },
-        PendingKind::Quote { exact: true },
-        PendingKind::Find,
-        PendingKind::Object { around: false },
-        PendingKind::Object { around: true },
-        PendingKind::Yank,
-        PendingKind::Window,
-        PendingKind::Leader { group: None },
-        PendingKind::Leader { group: Some('s') },
-        PendingKind::Leader { group: Some('z') },
-        PendingKind::Leader { group: Some('r') },
-        PendingKind::Leader { group: Some('u') },
-        PendingKind::Leader { group: Some('y') },
-        PendingKind::Leader { group: Some('w') },
-        PendingKind::Leader { group: Some('x') },
-        PendingKind::Leader { group: Some('c') },
-        PendingKind::Leader { group: Some('f') },
-        PendingKind::Leader { group: Some('q') },
+    /// Every pending kind, the keys that reach it and the mode they are typed in.
+    const KINDS: [(PendingKind, &str, KeyMode); 32] = [
+        (PendingKind::G, "g", KeyMode::Normal),
+        (PendingKind::G, "g", KeyMode::Cursor),
+        (PendingKind::G, "g", KeyMode::Visual),
+        (PendingKind::GInner, "gi", KeyMode::Visual),
+        (PendingKind::Z, "z", KeyMode::Normal),
+        (PendingKind::Z, "z", KeyMode::Cursor),
+        (PendingKind::BigZ, "Z", KeyMode::Normal),
+        (
+            PendingKind::Bracket { forward: false },
+            "[",
+            KeyMode::Normal,
+        ),
+        (PendingKind::Bracket { forward: true }, "]", KeyMode::Normal),
+        (PendingKind::Bracket { forward: true }, "]", KeyMode::Cursor),
+        (PendingKind::Mark, "m", KeyMode::Normal),
+        (PendingKind::Quote { exact: false }, "'", KeyMode::Normal),
+        (PendingKind::Quote { exact: true }, "`", KeyMode::Normal),
+        (PendingKind::Delete, "d", KeyMode::Normal),
+        (PendingKind::DeleteMark, "dm", KeyMode::Normal),
+        (PendingKind::Find, "f", KeyMode::Cursor),
+        (PendingKind::Object { around: false }, "yi", KeyMode::Cursor),
+        (PendingKind::Object { around: true }, "ya", KeyMode::Cursor),
+        (PendingKind::Object { around: false }, "i", KeyMode::Visual),
+        (PendingKind::Yank, "y", KeyMode::Cursor),
+        (PendingKind::Window, "\u{17}", KeyMode::Normal),
+        (PendingKind::Leader { group: None }, " ", KeyMode::Normal),
+        (PendingKind::Leader { group: None }, " ", KeyMode::Cursor),
+        (
+            PendingKind::Leader { group: Some('f') },
+            " f",
+            KeyMode::Normal,
+        ),
+        (
+            PendingKind::Leader { group: Some('r') },
+            " r",
+            KeyMode::Normal,
+        ),
+        (
+            PendingKind::Leader { group: Some('y') },
+            " y",
+            KeyMode::Normal,
+        ),
+        (
+            PendingKind::Leader { group: Some('w') },
+            " w",
+            KeyMode::Normal,
+        ),
+        (
+            PendingKind::Leader { group: Some('z') },
+            " z",
+            KeyMode::Normal,
+        ),
+        (
+            PendingKind::Leader { group: Some('u') },
+            " u",
+            KeyMode::Normal,
+        ),
+        (
+            PendingKind::Leader { group: Some('u') },
+            " u",
+            KeyMode::Visual,
+        ),
+        (PendingKind::Z, "z", KeyMode::Visual),
+        (PendingKind::G, "g", KeyMode::Normal),
     ];
 
     /// A character key as a terminal reports it: upper-case letters carry Shift.
@@ -310,48 +362,15 @@ mod tests {
         KeyEvent::new(KeyCode::Char(c), mods)
     }
 
-    /// Keys that leave the parser waiting with `kind` pending (normal mode).
-    fn prefix(kind: PendingKind) -> &'static str {
-        match kind {
-            PendingKind::G => "g",
-            PendingKind::Z => "z",
-            PendingKind::BigZ => "Z",
-            PendingKind::Bracket { forward: false } => "[",
-            PendingKind::Bracket { forward: true } => "]",
-            PendingKind::Mark => "m",
-            PendingKind::Quote { exact: false } => "'",
-            PendingKind::Quote { exact: true } => "`",
-            PendingKind::Find => "f",
-            PendingKind::Object { around: false } => "yi",
-            PendingKind::Object { around: true } => "ya",
-            PendingKind::Yank => "y",
-            PendingKind::Window => "\u{17}",
-            PendingKind::Leader { group: None } => " ",
-            PendingKind::Leader { group: Some(g) } => match g {
-                's' => " s",
-                'z' => " z",
-                'r' => " r",
-                'u' => " u",
-                'y' => " y",
-                'w' => " w",
-                'x' => " x",
-                'c' => " c",
-                'f' => " f",
-                'q' => " q",
-                _ => unreachable!(),
-            },
-        }
-    }
-
-    /// The keys a hint stands for (`SPC` is the space bar).
+    /// The keys a hint stands for.
     fn typed(hint: &Hint) -> String {
-        hint.keys.replace("SPC", " ")
+        hint.keys.to_string()
     }
 
-    /// Every feed of `keys` typed into a fresh parser in normal mode.
-    fn feed(keys: &str) -> (VimParser, Vec<Feed>) {
+    /// Every feed of `keys` typed into a fresh parser in `mode`.
+    fn feed(keys: &str, mode: KeyMode) -> (VimParser, Vec<Feed>) {
         let mut p = VimParser::default();
-        let feeds = keys.chars().map(|c| p.feed(key(c), false)).collect();
+        let feeds = keys.chars().map(|c| p.feed(key(c), mode)).collect();
         (p, feeds)
     }
 
@@ -362,33 +381,30 @@ mod tests {
 
     #[test]
     fn prefixes_report_their_kind() {
-        for kind in KINDS {
-            let (p, _) = feed(prefix(kind));
-            assert_eq!(p.pending_kind(), Some(kind), "{kind:?}");
+        for (kind, keys, mode) in KINDS {
+            let (p, _) = feed(keys, mode);
+            assert_eq!(p.pending_kind(), Some(kind), "{keys:?} in {mode:?}");
         }
     }
 
     #[test]
     fn every_hint_completes_its_prefix() {
-        for kind in KINDS {
-            for hint in hints(kind).iter().filter(|h| !is_range(h)) {
-                let keys = format!("{}{}", prefix(kind), typed(hint));
-                let (p, feeds) = feed(&keys);
+        for (kind, prefix, mode) in KINDS {
+            for hint in hints(kind, mode).iter().filter(|h| !is_range(h)) {
+                let keys = format!("{prefix}{}", typed(hint));
+                let (p, feeds) = feed(&keys, mode);
                 let (last, before) = feeds.split_last().expect("non-empty keys");
                 if hint.desc.starts_with('+') {
-                    // A group: the leader waits for one more key.
-                    let group = keys.chars().last();
-                    assert_eq!(
-                        p.pending_kind(),
-                        Some(PendingKind::Leader { group }),
-                        "{keys}"
-                    );
+                    assert!(p.pending_kind().is_some(), "{keys:?} in {mode:?}");
                     continue;
                 }
-                assert!(matches!(last, Feed::Command(_)), "{keys}: {last:?}");
+                assert!(
+                    matches!(last, Feed::Command(_)),
+                    "{keys:?} in {mode:?}: {last:?}"
+                );
                 assert!(
                     before.iter().all(|f| matches!(f, Feed::Pending(_))),
-                    "{keys}: {before:?}"
+                    "{keys:?}: {before:?}"
                 );
             }
         }
@@ -396,63 +412,67 @@ mod tests {
 
     #[test]
     fn every_completion_has_a_hint() {
-        for kind in [
-            PendingKind::G,
-            PendingKind::Z,
-            PendingKind::BigZ,
-            PendingKind::Bracket { forward: false },
-            PendingKind::Bracket { forward: true },
-            PendingKind::Object { around: false },
-            PendingKind::Object { around: true },
-        ]
-        .into_iter()
-        .chain(
-            KINDS
-                .into_iter()
-                .filter(|k| matches!(k, PendingKind::Leader { .. })),
-        ) {
+        for (kind, prefix, mode) in KINDS {
+            if matches!(
+                kind,
+                PendingKind::Find
+                    | PendingKind::Mark
+                    | PendingKind::Quote { .. }
+                    | PendingKind::DeleteMark
+                    | PendingKind::Yank
+                    | PendingKind::Window
+            ) {
+                continue;
+            }
             for c in ' '..='~' {
-                let (p, feeds) = feed(&format!("{}{c}", prefix(kind)));
-                let group = matches!(
-                    p.pending_kind(),
-                    Some(PendingKind::Leader { group: Some(_) })
-                ) && !prefix(kind).ends_with(c);
-                if matches!(feeds.last(), Some(Feed::Command(_))) || group {
-                    let listed = hints(kind).iter().any(|h| typed(h) == c.to_string());
-                    assert!(listed, "{kind:?} + {c:?} has no hint");
+                let (p, feeds) = feed(&format!("{prefix}{c}"), mode);
+                let more = p.pending_kind().is_some_and(|k| k != kind);
+                if matches!(feeds.last(), Some(Feed::Command(_))) || more {
+                    let listed = hints(kind, mode).iter().any(|h| typed(h) == c.to_string());
+                    assert!(listed, "{prefix:?} + {c:?} in {mode:?} has no hint");
                 }
             }
         }
     }
 
     #[test]
-    fn mark_ranges_cover_every_letter() {
-        for kind in [
-            PendingKind::Mark,
-            PendingKind::Quote { exact: false },
-            PendingKind::Quote { exact: true },
+    fn mark_ranges_cover_letters_and_digits() {
+        for (kind, prefix) in [
+            (PendingKind::Mark, "m"),
+            (PendingKind::Quote { exact: false }, "'"),
+            (PendingKind::Quote { exact: true }, "`"),
+            (PendingKind::DeleteMark, "dm"),
         ] {
-            assert!(hints(kind).iter().any(is_range), "{kind:?}");
-            for c in 'a'..='z' {
-                let (_, feeds) = feed(&format!("{}{c}", prefix(kind)));
-                assert!(matches!(feeds.last(), Some(Feed::Command(_))), "{c}");
+            assert!(
+                hints(kind, KeyMode::Normal).iter().any(is_range),
+                "{kind:?}"
+            );
+            for c in ('a'..='z').chain('0'..='9') {
+                let (_, feeds) = feed(&format!("{prefix}{c}"), KeyMode::Normal);
+                assert!(
+                    matches!(feeds.last(), Some(Feed::Command(_))),
+                    "{prefix}{c}"
+                );
             }
         }
     }
 
     #[test]
     fn quote_lists_the_last_jump() {
-        assert!(hints(PendingKind::Quote { exact: false })
+        assert!(hints(PendingKind::Quote { exact: false }, KeyMode::Normal)
             .iter()
             .any(|h| h.keys == "'"));
-        assert!(hints(PendingKind::Quote { exact: true })
+        assert!(hints(PendingKind::Quote { exact: true }, KeyMode::Normal)
             .iter()
             .any(|h| h.keys == "`"));
     }
 
     #[test]
     fn yank_lists_lines_motions_and_objects() {
-        let keys: Vec<_> = hints(PendingKind::Yank).iter().map(|h| h.keys).collect();
+        let keys: Vec<_> = hints(PendingKind::Yank, KeyMode::Cursor)
+            .iter()
+            .map(|h| h.keys)
+            .collect();
         for k in ["y", "w", "}", "$", "0", "G", "gg", "iw", "ap"] {
             assert!(keys.contains(&k), "{k}");
         }
@@ -460,13 +480,13 @@ mod tests {
 
     #[test]
     fn find_has_no_panel() {
-        assert!(hints(PendingKind::Find).is_empty());
+        assert!(hints(PendingKind::Find, KeyMode::Cursor).is_empty());
     }
 
     #[test]
     fn keys_are_unique_and_described() {
-        for kind in KINDS {
-            let all = hints(kind);
+        for (kind, _, mode) in KINDS {
+            let all = hints(kind, mode);
             for (i, h) in all.iter().enumerate() {
                 assert!(!h.desc.is_empty(), "{kind:?} {}", h.keys);
                 assert!(!h.keys.is_empty(), "{kind:?}");

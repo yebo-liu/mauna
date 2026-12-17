@@ -296,8 +296,6 @@ impl Picker {
 fn title(kind: PickKind) -> (&'static str, &'static str) {
     match kind {
         PickKind::Headings => ("Headings", "headings"),
-        PickKind::Figures => ("Figures", "figures"),
-        PickKind::Tables => ("Tables", "tables"),
         PickKind::Equations => ("Equations", "equations"),
         PickKind::Citations => ("Citations", "citations"),
         PickKind::Comments => ("Comments", "comments"),
@@ -310,6 +308,7 @@ fn title(kind: PickKind) -> (&'static str, &'static str) {
         PickKind::Text => ("Grep", "text"),
         PickKind::Marks => ("Marks", "marks"),
         PickKind::Jumps => ("Jumps", "jumps"),
+        PickKind::Captions => ("Captions", "figure or table captions"),
     }
 }
 
@@ -372,8 +371,12 @@ pub fn items(kind: PickKind, doc: &Document, l: &DocLayout) -> Vec<PickItem> {
                 _ => None,
             })
             .collect(),
-        PickKind::Figures => from_targets(targets::figures(l)),
-        PickKind::Tables => from_targets(targets::tables(l)),
+        PickKind::Captions => {
+            let mut all = targets::figures(l);
+            all.extend(targets::tables(l));
+            all.sort_by_key(|t| t.pos);
+            from_targets(all)
+        }
         PickKind::Equations => from_targets(targets::equations(l)),
         PickKind::Citations => citation_items(doc, l, anchors(AnchorKind::Citation)),
         PickKind::Missing => anchors(AnchorKind::Citation)

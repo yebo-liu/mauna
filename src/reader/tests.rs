@@ -17,6 +17,15 @@ fn layout_of(d: crate::document::Document, width: u16, height: u16) -> (DocLayou
     let l = DocLayout::build(&d, width, &opts());
     let mut r = ReaderState::new(3);
     r.set_height(&l, height);
+    // The motions here are cursor mode's (`c`); normal mode only scrolls.
+    r.mode = Mode::Cursor;
+    (l, r)
+}
+
+/// As `layout_of`, reading in normal mode (no cursor shown).
+fn reading(d: crate::document::Document, width: u16, height: u16) -> (DocLayout, ReaderState) {
+    let (l, mut r) = layout_of(d, width, height);
+    r.mode = Mode::Normal;
     (l, r)
 }
 
@@ -606,7 +615,7 @@ fn ch(c: char) -> KeyEvent {
 fn label_jump_by_pattern_and_label() {
     let d = doc(vec![para("alpha"), para("beta"), para("alpine")]);
     let (l, mut r) = layout_of(d, 40, 10);
-    r.apply(&l, Command::Label { structural: false });
+    r.apply(&l, Command::Flash { visual: false });
     assert_eq!(r.mode, Mode::Label);
     r.label_key(&l, ch('a'));
     r.label_key(&l, ch('l'));
@@ -616,7 +625,7 @@ fn label_jump_by_pattern_and_label() {
     assert_eq!(s.labels.len(), 1);
     let key = s.labels[0].key;
     r.label_key(&l, ch(key));
-    assert_eq!(r.mode, Mode::Normal);
+    assert_eq!(r.mode, Mode::Cursor);
     assert_eq!(r.cursor, Pos { line: 4, col: 0 });
     // The jump is recorded.
     r.apply(&l, Command::JumpOlder { count: None });
@@ -627,41 +636,39 @@ fn label_jump_by_pattern_and_label() {
 fn label_enter_esc_and_not_found() {
     let d = doc(vec![para("one"), para("two"), para("one")]);
     let (l, mut r) = layout_of(d, 40, 10);
-    r.apply(&l, Command::Label { structural: false });
+    r.apply(&l, Command::Flash { visual: false });
     r.label_key(&l, ch('o'));
     r.label_key(&l, key(KeyCode::Enter));
     assert_eq!(r.cursor.line, 2);
-    r.apply(&l, Command::Label { structural: false });
+    r.apply(&l, Command::Flash { visual: false });
     r.label_key(&l, key(KeyCode::Esc));
-    assert_eq!(r.mode, Mode::Normal);
+    assert_eq!(r.mode, Mode::Cursor);
     assert_eq!(r.cursor.line, 2);
-    r.apply(&l, Command::Label { structural: false });
+    r.apply(&l, Command::Flash { visual: false });
     let out = r.label_key(&l, ch('z'));
     assert_eq!(out, Outcome::Message("Pattern not found: z".into()));
-    assert_eq!(r.mode, Mode::Normal);
+    assert_eq!(r.mode, Mode::Cursor);
 }
 
 #[test]
-fn structural_labels_keep_visual_mode() {
+fn flash_visual_starts_a_selection_at_the_label() {
     let d = doc(vec![para("one"), para("two"), para("three")]);
-    let (l, mut r) = layout_of(d, 40, 10);
-    r.apply(&l, Command::Visual(VisualKind::Char));
-    r.apply(&l, Command::Label { structural: true });
-    assert!(r.selection().is_some());
-    let target = r
-        .labels
-        .as_ref()
-        .unwrap()
-        .labels
-        .iter()
-        .find(|t| t.pos.line == 4)
-        .unwrap()
-        .key;
-    r.label_key(&l, ch(target));
-    assert!(matches!(r.mode, Mode::Visual { .. }));
-    assert_eq!(r.cursor, Pos { line: 4, col: 0 });
+    let (l, mut r) = reading(d, 40, 10);
+    r.apply(&l, Command::Flash { visual: true });
+    r.label_key(&l, ch('t'));
+    r.label_key(&l, ch('w'));
+    let key = r.labels.as_ref().unwrap().labels[0].key;
+    r.label_key(&l, ch(key));
+    assert_eq!(
+        r.mode,
+        Mode::Visual {
+            kind: VisualKind::Char,
+            anchor: Pos { line: 2, col: 0 }
+        }
+    );
+    r.apply(&l, mv(Motion::LineEnd));
     let text = yanked(r.apply(&l, yank(YankTarget::Selection)));
-    assert_eq!(text, "one\n\ntwo\n\nt");
+    assert_eq!(text, "two");
 }
 
 // --- Folds -----------------------------------------------------------------
@@ -1083,4 +1090,263 @@ fn bracket_f_t_and_e_move_between_figures_tables_and_equations() {
             .position(|b| b.kind == BlockKind::Figure)
             .unwrap()
     );
+}
+
+// --- Reading in normal mode (Zotero Vim Plus) --------------------------------
+
+/// Paragraphs "line {i}", with a comment on paragraph `commented` (comment 0).
+fn commented_doc(n: usize, commented: usize) -> crate::document::Document {
+    use crate::document::{Comment, DocumentElement, FormattedRun, RunMeta};
+    let mut d = doc((0..n)
+        .map(|i| {
+            if i == commented {
+                DocumentElement::Paragraph {
+                    runs: vec![
+                        run("see "),
+                        FormattedRun {
+                            meta: RunMeta {
+                                comments: vec![0],
+                                ..RunMeta::default()
+                            },
+                            ..run("this")
+                        },
+                    ],
+                }
+            } else {
+                para(&format!("line {i}"))
+            }
+        })
+        .collect());
+    d.comments.push(Comment {
+        id: 0,
+        author: "A".into(),
+        date: String::new(),
+        text: "Check.".into(),
+        parent: None,
+        done: false,
+    });
+    d
+}
+
+fn comment_jump(forward: bool) -> Command {
+    mv(Motion::Review {
+        kind: crate::vim::ReviewKind::Comment,
+        forward,
+    })
+}
+
+#[test]
+fn normal_scroll_parks_the_cursor_below_the_top() {
+    let (l, mut r) = reading(
+        doc((0..50).map(|i| para(&format!("p{i}"))).collect()),
+        40,
+        10,
+    );
+    r.apply(&l, sc(Scroll::LineDown, Some(5)));
+    assert_eq!(r.top, 5);
+    // Scrolloff 3: the first text line at or below line 8.
+    assert_eq!(r.cursor.line, 8);
+    r.apply(&l, sc(Scroll::LineUp, Some(5)));
+    assert_eq!((r.top, r.cursor.line), (0, 0));
+}
+
+#[test]
+fn a_short_document_does_not_page() {
+    let (l, mut r) = reading(doc(vec![para("a"), para("b")]), 40, 10);
+    let out = r.apply(
+        &l,
+        Command::Page {
+            forward: true,
+            count: None,
+        },
+    );
+    assert_eq!((r.top, out), (0, Outcome::None));
+}
+
+#[test]
+fn pages_are_a_screen_less_two_lines() {
+    let (l, mut r) = reading(
+        doc((0..50).map(|i| para(&format!("p{i}"))).collect()),
+        40,
+        10,
+    );
+    r.apply(
+        &l,
+        Command::Page {
+            forward: true,
+            count: None,
+        },
+    );
+    assert_eq!(r.top, 8);
+    r.apply(
+        &l,
+        Command::Page {
+            forward: true,
+            count: Some(2),
+        },
+    );
+    assert_eq!(r.top, 24);
+    r.apply(
+        &l,
+        Command::Page {
+            forward: false,
+            count: None,
+        },
+    );
+    assert_eq!(r.top, 16);
+    // Never past the last screenful.
+    r.apply(
+        &l,
+        Command::Page {
+            forward: true,
+            count: Some(99),
+        },
+    );
+    assert_eq!(r.top, l.lines.len() - 10);
+}
+
+#[test]
+fn review_jumps_select_and_esc_clears() {
+    let (l, mut r) = reading(commented_doc(20, 12), 40, 10);
+    r.apply(&l, comment_jump(true));
+    let (sel, anchors) = r.selected(&l).expect("a selection");
+    assert_eq!(
+        sel.target,
+        review::Target::Review(crate::vim::ReviewKind::Comment)
+    );
+    assert_eq!(anchors.len(), 1);
+    assert_eq!(l.text_pos(r.cursor), sel.at);
+    r.apply(&l, Command::Escape);
+    assert!(r.selection.is_none());
+    assert!(!r.highlight);
+}
+
+#[test]
+fn heading_moves_select_the_heading() {
+    let d = doc(vec![para("a"), heading(1, "Results", None), para("b")]);
+    let (l, mut r) = reading(d, 40, 10);
+    r.apply(&l, mv(Motion::SectionFwd));
+    let (sel, anchors) = r.selected(&l).expect("a selection");
+    assert_eq!(sel.target, review::Target::Heading);
+    assert!(anchors.is_empty());
+    assert_eq!(l.blocks[sel.at.block].text, "Results");
+}
+
+#[test]
+fn a_selection_scrolled_off_the_screen_is_dropped() {
+    let (l, mut r) = reading(commented_doc(40, 6), 40, 10);
+    r.apply(&l, comment_jump(true));
+    assert!(r.selection.is_some());
+    r.apply(
+        &l,
+        Command::Page {
+            forward: true,
+            count: Some(3),
+        },
+    );
+    assert!(r.selection.is_none());
+}
+
+#[test]
+fn a_selection_outlives_a_new_layout() {
+    let d = commented_doc(30, 20);
+    let (l, mut r) = reading(d.clone(), 40, 10);
+    r.apply(&l, comment_jump(true));
+    let narrow = DocLayout::build(&d, 12, &opts());
+    r.relayout(&l, &narrow);
+    let (_, anchors) = r.selected(&narrow).expect("still selected");
+    assert_eq!(anchors[0].id, 0);
+}
+
+#[test]
+fn the_cursor_shows_at_the_selection_else_the_top() {
+    let (l, mut r) = reading(commented_doc(30, 20), 40, 10);
+    r.apply(&l, comment_jump(true));
+    let at = r.cursor;
+    r.apply(&l, Command::EnterCursor);
+    assert_eq!((r.mode, r.cursor), (Mode::Cursor, at));
+    r.apply(&l, Command::Escape);
+    assert_eq!(r.mode, Mode::Normal);
+    // Nothing selected: from the parked position near the top.
+    let (l, mut r) = reading(commented_doc(30, 20), 40, 10);
+    r.apply(&l, sc(Scroll::LineDown, Some(4)));
+    r.apply(&l, Command::Visual(VisualKind::Char));
+    // Line 7 (top 4 + scrolloff 3) is blank: the first text line is 8.
+    assert!(matches!(r.mode, Mode::Visual { anchor, .. } if anchor.line == 8));
+}
+
+#[test]
+fn zt_brings_the_selection_to_the_top() {
+    let (l, mut r) = reading(commented_doc(30, 8), 40, 10);
+    r.apply(&l, comment_jump(true));
+    let line = r.cursor.line;
+    r.apply(&l, sc(Scroll::CursorTop, None));
+    assert_eq!(r.top, line - 3);
+    assert!(r.selection.is_some());
+}
+
+#[test]
+fn marks_can_be_deleted() {
+    let (l, mut r) = reading(commented_doc(10, 2), 40, 10);
+    r.apply(&l, Command::SetMark('a'));
+    r.apply(&l, Command::SetMark('1'));
+    r.apply(&l, Command::DeleteMark('a'));
+    assert_eq!(r.marks.get('a'), None);
+    assert!(r.marks.get('1').is_some());
+    r.apply(&l, Command::DeleteAllMarks);
+    assert!(r.marks.map.is_empty());
+}
+
+#[test]
+fn braces_bring_the_next_paragraph_to_the_top() {
+    let (l, mut r) = reading(
+        doc((0..40).map(|i| para(&format!("p{i}"))).collect()),
+        40,
+        10,
+    );
+    r.apply(&l, mv(Motion::ParaFwd));
+    // The paragraph after the top margin (line 3) starts on line 4.
+    assert_eq!((r.top, r.cursor.line), (1, 4));
+    r.apply(&l, sc(Scroll::LineDown, Some(10)));
+    let top = r.top;
+    r.apply(&l, mv(Motion::ParaFwd));
+    assert!(r.top > top);
+    r.apply(&l, mv(Motion::ParaBack));
+    assert_eq!(r.top, top);
+}
+
+#[test]
+fn hints_label_visible_items_and_select_one() {
+    let (l, mut r) = reading(commented_doc(6, 2), 40, 10);
+    r.apply(&l, Command::Hints);
+    assert_eq!(r.mode, Mode::Label);
+    let key = r.labels.as_ref().unwrap().labels[0].key;
+    let out = r.label_key(&l, ch(key));
+    assert_eq!(out, Outcome::App(Command::Activate));
+    assert_eq!(r.mode, Mode::Normal);
+    let (_, anchors) = r.selected(&l).expect("selected");
+    assert_eq!(anchors[0].id, 0);
+    // Nothing to label.
+    let (l, mut r) = reading(doc(vec![para("plain")]), 40, 10);
+    assert_eq!(
+        r.apply(&l, Command::Hints),
+        Outcome::Message("No targets".into())
+    );
+}
+
+#[test]
+fn inside_brackets_and_quotes() {
+    let d = doc(vec![para("a (b [c] d) and \u{201c}q\u{201d}")]);
+    let (l, mut r) = layout_of(d, 60, 10);
+    let pick = |r: &mut ReaderState, ch: usize, obj| {
+        r.cursor = l.screen_pos(TextPos { block: 0, ch });
+        r.apply(&l, Command::Visual(VisualKind::Char));
+        r.apply(&l, Command::SelectObject(obj));
+        let text = yanked(r.apply(&l, yank(YankTarget::Selection)));
+        r.mode = Mode::Cursor;
+        text
+    };
+    assert_eq!(pick(&mut r, 3, TextObject::Paren), "b [c] d");
+    assert_eq!(pick(&mut r, 6, TextObject::Bracket), "c");
+    assert_eq!(pick(&mut r, 17, TextObject::Quote), "q");
 }

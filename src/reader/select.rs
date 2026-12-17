@@ -162,5 +162,58 @@ pub fn object_range(l: &DocLayout, at: TextPos, obj: TextObject) -> Option<(Text
                 },
             ))
         }
+        TextObject::Quote => inside(l, at, '"', '"'),
+        TextObject::Paren => inside(l, at, '(', ')'),
+        TextObject::Bracket => inside(l, at, '[', ']'),
+        TextObject::Brace => inside(l, at, '{', '}'),
     }
+}
+
+/// The text between the nearest `open` before `at` and the matching `close`
+/// after it, within `at`'s paragraph (`gi(` and friends). Typographic quotes
+/// count as `"`. None when `at` is not inside such a pair or it is empty.
+fn inside(l: &DocLayout, at: TextPos, open: char, close: char) -> Option<(TextPos, TextPos)> {
+    let chars = &l.blocks.get(at.block)?.chars;
+    let is = |c: char, want: char| c == want || (want == '"' && matches!(c, '“' | '”'));
+    let here = at.ch.min(chars.len().checked_sub(1)?);
+    // Walk back to an unmatched opener, counting nested pairs.
+    let mut depth = 0usize;
+    let mut start = None;
+    for i in (0..=here).rev() {
+        let c = chars[i];
+        if open != close && is(c, close) && i != here {
+            depth += 1;
+        } else if is(c, open) {
+            if depth == 0 {
+                start = Some(i);
+                break;
+            }
+            depth -= 1;
+        }
+    }
+    let start = start?;
+    let mut depth = 0usize;
+    let mut end = None;
+    for (i, &c) in chars.iter().enumerate().skip(start + 1) {
+        if open != close && is(c, open) {
+            depth += 1;
+        } else if is(c, close) {
+            if depth == 0 {
+                end = Some(i);
+                break;
+            }
+            depth -= 1;
+        }
+    }
+    let end = end?;
+    (end > start + 1).then_some((
+        TextPos {
+            block: at.block,
+            ch: start + 1,
+        },
+        TextPos {
+            block: at.block,
+            ch: end - 1,
+        },
+    ))
 }

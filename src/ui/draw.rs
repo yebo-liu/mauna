@@ -88,6 +88,30 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
 }
 
+/// The selected item, drawn reversed while reading: its anchor, or the
+/// line it starts on (a heading, a caption).
+fn item_range(app: &App) -> Option<(Pos, Pos, VisualKind)> {
+    if !app.vim || app.reader.mode != Mode::Normal {
+        return None;
+    }
+    let l = &app.layout;
+    let (sel, anchors) = app.reader.selected(l)?;
+    Some(match anchors.first() {
+        Some(a) => (l.screen_pos(a.start), l.screen_pos(a.end), VisualKind::Char),
+        None => {
+            let line = l.screen_pos(sel.at).line;
+            (
+                Pos { line, col: 0 },
+                Pos {
+                    line,
+                    col: u16::MAX,
+                },
+                VisualKind::Char,
+            )
+        }
+    })
+}
+
 /// Columns for line numbers up to `lines`: at least three digits, then a
 /// space.
 fn gutter_width(lines: usize) -> u16 {
@@ -111,7 +135,13 @@ fn draw_numbers(f: &mut Frame, area: Rect, app: &App, top: usize) {
     if area.width < 2 {
         return;
     }
-    let cursor = app.reader.cursor.line;
+    // Relative numbers count from the top line while reading, from the
+    // cursor once it shows.
+    let cursor = if app.vim && app.reader.mode == Mode::Normal {
+        top
+    } else {
+        app.reader.cursor.line
+    };
     let total = app.layout.lines.len();
     let dim = Style::default().fg(Color::DarkGray);
     let here = Style::default()
@@ -179,7 +209,7 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
         top,
         matches,
         current,
-        selection: r.selection(),
+        selection: r.selection().or_else(|| item_range(app)),
         labels: &labels,
         background: app.background,
     };
@@ -205,7 +235,8 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
 
     let c = app.reader.cursor;
     let typing = app.reader.mode == Mode::Prompt || app.cmdline.is_some() || app.picker.is_some();
-    if app.anim.is_none() && !app.show_help && !typing && c.line >= top {
+    let hidden = app.vim && app.reader.mode == Mode::Normal;
+    if app.anim.is_none() && !app.show_help && !typing && !hidden && c.line >= top {
         let row = c.line - top;
         if row < text.height as usize && c.col < text.width {
             f.set_cursor_position((text.x + c.col, text.y + row as u16));
@@ -254,6 +285,7 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
         ) => (" V-LINE ", Color::Magenta),
         (_, Mode::Prompt) => (" SEARCH ", Color::Yellow),
         (_, Mode::Label) => (" JUMP ", Color::Magenta),
+        (_, Mode::Cursor) if app.vim => (" CURSOR ", Color::Cyan),
         _ => (" NORMAL ", Color::Blue),
     };
     let base = app.background.status();
@@ -272,13 +304,20 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
         .map(|h| format!("  §{}", h.title))
         .unwrap_or_default();
     let total = l.lines.len().max(1);
-    let right = format!(
-        "{}  {}/{}  {}% ",
-        app.pending,
-        cursor.line + 1,
-        total,
-        (cursor.line + 1) * 100 / total
-    );
+    // Reading in normal mode: where the screen is. With a cursor: its line.
+    let right = if app.vim && app.reader.mode == Mode::Normal {
+        let top = app.display_top();
+        let shown = (top + app.text_area.height as usize).min(total);
+        format!("{}  {}% ", app.pending, shown * 100 / total)
+    } else {
+        format!(
+            "{}  {}/{}  {}% ",
+            app.pending,
+            cursor.line + 1,
+            total,
+            (cursor.line + 1) * 100 / total
+        )
+    };
     let left = format!(" {file}{section}");
 
     let room = (area.width as usize)

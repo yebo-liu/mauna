@@ -15,8 +15,8 @@ use super::App;
 use crate::document::view::{view_in_place, with_notes, ViewMode};
 use crate::document::{Citation, CitedItem, Document, NoteKind, Revision, RevisionKind};
 use crate::layout::{Anchor, AnchorKind, DocLayout, TextPos};
-use crate::reader::review;
-use crate::vim::{Command, WindowCmd};
+use crate::reader::review::{self, Selection, Target};
+use crate::vim::{Command, ReviewKind, WindowCmd};
 
 /// Sidebar width when the screen is wide enough.
 const SIDEBAR_WIDTH: u16 = 42;
@@ -268,6 +268,44 @@ fn entry_lines(doc: &Document, l: &DocLayout, a: &Anchor, width: usize) -> Vec<L
 
 /// The text an anchor covers, on one line (the first block only when it
 /// spans several).
+/// What `y` copies for the selected item: a comment with its author (only
+/// its text for `yy`), a citation's full references, a link's address, a
+/// note's text, the changed text, or a figure's, table's, equation's or
+/// heading's own line.
+pub(super) fn item_text(
+    doc: &Document,
+    l: &DocLayout,
+    sel: Selection,
+    anchors: &[Anchor],
+    comment_only: bool,
+) -> Option<String> {
+    let a = anchors.first();
+    let text = match (sel.target, a) {
+        (Target::Review(ReviewKind::Comment), Some(a)) => {
+            let c = doc.comments.get(a.id)?;
+            if comment_only {
+                c.text.clone()
+            } else {
+                format!("{}: {}", c.author, c.text)
+            }
+        }
+        (Target::Review(ReviewKind::Citation), Some(a)) => {
+            let c = doc.citations.get(a.id)?;
+            let refs: Vec<String> = c.items.iter().map(reference).collect();
+            if refs.is_empty() {
+                c.text.clone()
+            } else {
+                refs.join("\n")
+            }
+        }
+        (Target::Review(ReviewKind::Link), Some(a)) => l.links.get(a.id)?.clone(),
+        (Target::Review(ReviewKind::Note), Some(a)) => doc.notes.get(a.id)?.text.clone(),
+        (Target::Review(ReviewKind::Change), Some(a)) => anchor_text(l, a),
+        _ => l.blocks.get(sel.at.block)?.text.trim().to_string(),
+    };
+    Some(text).filter(|t| !t.trim().is_empty())
+}
+
 pub(super) fn anchor_text(l: &DocLayout, a: &Anchor) -> String {
     let Some(block) = l.blocks.get(a.start.block) else {
         return String::new();
@@ -782,9 +820,61 @@ impl App {
             Command::Window(w) => self.window(w),
             Command::GotoTarget => self.goto_target(),
             Command::References => self.references(),
+            Command::Activate => self.activate(),
+            Command::YankItem { comment } => self.yank_item(comment),
             Command::OpenInZotero => self.open_in_zotero(),
             Command::Leader(cmd) => self.leader(cmd),
             _ => {}
+        }
+    }
+
+    /// `Enter`, or a hint chosen with `f`: the selected item's default
+    /// action. A link opens, a citation, comment, change or note shows its
+    /// details, anything else comes to the top of the screen.
+    fn activate(&mut self) {
+        let Some((sel, _)) = self.reader.selected(&self.layout) else {
+            self.message = Some("Nothing selected: ]a ]r ]f ]s or f select something".into());
+            return;
+        };
+        match sel.target {
+            Target::Review(ReviewKind::Link) => self.app_command(Command::OpenLink),
+            Target::Review(
+                ReviewKind::Citation | ReviewKind::Comment | ReviewKind::Change | ReviewKind::Note,
+            ) => self.app_command(Command::Popup),
+            _ => {
+                self.reader.preview(&self.layout, sel.at);
+                if self.reader.refold {
+                    self.sync_layout();
+                    self.reader.preview(&self.layout, sel.at);
+                }
+                self.reader.park(&self.layout);
+            }
+        }
+    }
+
+    /// `y` / `yy` in normal mode: copy the selected item, or the paragraph at
+    /// the top of the screen when nothing is selected.
+    fn yank_item(&mut self, comment_only: bool) {
+        let l = &self.layout;
+        let text = match self.reader.selected(l) {
+            Some((sel, anchors)) => item_text(&self.document, l, sel, &anchors, comment_only),
+            None => {
+                let at = l.text_pos(self.reader.cursor);
+                l.blocks
+                    .get(at.block)
+                    .map(|b| b.text.trim().to_string())
+                    .filter(|t| !t.is_empty())
+            }
+        };
+        match text {
+            Some(text) => {
+                let n = text.chars().count();
+                self.message = Some(match self.copy(&text) {
+                    Ok(()) => format!("{n} characters copied"),
+                    Err(e) => e,
+                });
+            }
+            None => self.message = Some("Nothing to copy here".into()),
         }
     }
 
@@ -1182,6 +1272,69 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn y_copies_what_the_selected_item_is() {
+        use crate::document::{Comment, DocumentElement, FormattedRun, RunMeta};
+        use crate::layout::test_util::{doc, opts, para, run};
+        let meta = |comments: Vec<usize>, link: Option<&str>| RunMeta {
+            comments,
+            link: link.map(String::from),
+            ..RunMeta::default()
+        };
+        let mut d = doc(vec![
+            DocumentElement::Paragraph {
+                runs: vec![
+                    run("see "),
+                    FormattedRun {
+                        meta: meta(vec![0], None),
+                        ..run("this")
+                    },
+                    run(" and "),
+                    FormattedRun {
+                        meta: meta(vec![], Some("https://example.org")),
+                        ..run("that")
+                    },
+                ],
+            },
+            para("Figure 1. A map."),
+        ]);
+        d.comments.push(Comment {
+            id: 0,
+            author: "Ann".into(),
+            date: String::new(),
+            text: "Check.".into(),
+            parent: None,
+            done: false,
+        });
+        let l = DocLayout::build(&d, 60, &opts());
+        let find = |kind: AnchorKind| *l.anchors.iter().find(|a| a.kind == kind).unwrap();
+        let comment = find(AnchorKind::Comment);
+        let link = find(AnchorKind::Link);
+        let sel = |kind, at| Selection {
+            target: Target::Review(kind),
+            at,
+        };
+        let c = sel(ReviewKind::Comment, comment.start);
+        assert_eq!(
+            item_text(&d, &l, c, &[comment], false).as_deref(),
+            Some("Ann: Check.")
+        );
+        assert_eq!(
+            item_text(&d, &l, c, &[comment], true).as_deref(),
+            Some("Check.")
+        );
+        let u = sel(ReviewKind::Link, link.start);
+        assert_eq!(
+            item_text(&d, &l, u, &[link], false).as_deref(),
+            Some("https://example.org")
+        );
+        let fig = sel(ReviewKind::Figure, TextPos { block: 1, ch: 0 });
+        assert_eq!(
+            item_text(&d, &l, fig, &[], false).as_deref(),
+            Some("Figure 1. A map.")
+        );
+    }
 
     #[test]
     fn dates_read_as_day_month_year() {

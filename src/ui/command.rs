@@ -191,15 +191,9 @@ impl App {
                     Err(e) => e,
                 });
             }
-            LeaderCmd::SaveAs => {
-                let stem = Path::new(&self.document.metadata.file_path)
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("document");
-                let mut c = CmdLine::default();
-                c.edit.text = format!("w {stem}.md");
-                self.cmdline = Some(c);
-            }
+            LeaderCmd::CopyCitekey => self.copy_citekey(),
+            LeaderCmd::Settings => self.panel = Some(self.options_panel()),
+            LeaderCmd::ToggleTheme => self.toggle(UiToggle::Background),
             LeaderCmd::OpenFile => {
                 let path = self.document.metadata.file_path.clone();
                 match super::review::open_external(&path) {
@@ -215,6 +209,12 @@ impl App {
                 }
             }
         }
+    }
+
+    /// `Space y y`: the citekey of the selected (else first visible)
+    /// citation's work, from Better BibTeX.
+    fn copy_citekey(&mut self) {
+        self.message = Some("Citekeys: not yet".into());
     }
 
     /// The leader menu's `u` group: switch a setting and say how it is now.

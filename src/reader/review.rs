@@ -6,6 +6,33 @@ use crate::document::{CitedItem, Document, NoteKind};
 use crate::layout::{Anchor, AnchorKind, DocLayout, TextPos};
 use crate::vim::ReviewKind;
 
+/// What kind of thing is selected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// A comment, citation, note, change, link, figure, table or equation.
+    Review(ReviewKind),
+    Heading,
+}
+
+/// The item `]x`, `[s`/`]s` or a hint selected in normal mode. Kept as a
+/// source position, so it outlives a new layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Selection {
+    pub target: Target,
+    pub at: TextPos,
+}
+
+/// The review kind an anchor kind belongs to, for hints.
+pub fn kind_of(kind: AnchorKind) -> Option<ReviewKind> {
+    Some(match kind {
+        AnchorKind::Insert | AnchorKind::Delete => ReviewKind::Change,
+        AnchorKind::Comment => ReviewKind::Comment,
+        AnchorKind::Citation => ReviewKind::Citation,
+        AnchorKind::Note => ReviewKind::Note,
+        AnchorKind::Link => ReviewKind::Link,
+    })
+}
+
 /// The anchor kinds a `]x` motion stops at.
 pub fn kinds(kind: ReviewKind) -> &'static [AnchorKind] {
     match kind {

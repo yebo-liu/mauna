@@ -1,13 +1,17 @@
 //! Jump labels: one-key targets on the visible part of the document.
 //!
-//! `s` labels the matches of the characters typed so far; `S` labels the start
-//! of every visible block. Labels are assigned nearest to the cursor first and
-//! never use a letter that would continue a match, so typing more of the
-//! pattern is never mistaken for a label.
+//! `C` and `V` label the matches of the characters typed so far; `f` labels
+//! the visible links, citations, comments, notes, figures and tables.
+//! Match labels are assigned nearest to the cursor first and never use a
+//! letter that would continue a match, so typing more of the pattern is
+//! never mistaken for a label.
 
 use std::collections::HashSet;
 
+use super::review::{kind_of, Selection, Target};
+use super::targets;
 use crate::layout::{search, DocLayout, Match, Pos, Query, TextPos};
+use crate::vim::ReviewKind;
 
 /// Label letters in the order they are handed out: home row first.
 const LETTERS: &str = "asdfghjklqwertyuiopzxcvbnm";
@@ -23,6 +27,20 @@ pub struct LabelSession {
     pub labels: Vec<Label>,
     /// Mode to return to (normal or visual).
     pub(super) prev: super::Mode,
+    /// What choosing a label does.
+    pub(super) then: Then,
+}
+
+/// What choosing a label does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Then {
+    /// `C`: show the cursor there.
+    Cursor,
+    /// `V`: start a selection there.
+    Visual,
+    /// `f`: select the item of the label (same order as the labels) and
+    /// run its default action.
+    Select(Vec<Selection>),
 }
 
 /// A jump target with its key.
@@ -81,28 +99,52 @@ pub fn pattern_labels(
     (visible.into_iter().map(|(m, _)| m).collect(), labels)
 }
 
-/// Labels on the first text cell of every block that starts in the window.
-pub fn block_labels(l: &DocLayout, top: usize, rows: usize, cursor: Pos) -> Vec<Label> {
+/// `f`: a label on every visible link, citation, comment, note and change,
+/// and on every visible figure, table and equation, in reading order, with
+/// the item each label selects.
+pub fn item_labels(l: &DocLayout, top: usize, rows: usize) -> (Vec<Label>, Vec<Selection>) {
     let bottom = (top + rows).min(l.lines.len());
-    let mut targets = Vec::new();
-    for line in top..bottom {
-        let v = &l.lines[line];
-        let Some(block) = v.block else { continue };
-        if l.blocks[block].lines.start != line {
+    let visible = |line: usize| (top..bottom).contains(&line);
+    let mut items: Vec<(Pos, Selection)> = Vec::new();
+    for a in &l.anchors {
+        let Some(kind) = kind_of(a.kind) else {
             continue;
-        }
-        let cell = v
-            .cells
-            .iter()
-            .find(|c| c.ch.is_some() && !c.c.is_whitespace())
-            .or_else(|| v.cells.first());
-        let col = cell.map_or(0, |c| c.col);
-        let pos = Pos { line, col };
-        if pos != cursor {
-            targets.push((pos, pos));
+        };
+        let pos = l.screen_pos(a.start);
+        // A change inside a comment is labelled once, as what comes first.
+        if visible(pos.line) && !items.iter().any(|(p, _)| *p == pos) {
+            let target = Target::Review(kind);
+            items.push((
+                pos,
+                Selection {
+                    target,
+                    at: a.start,
+                },
+            ));
         }
     }
-    assign(targets, cursor, &HashSet::new())
+    for (kind, list) in [
+        (ReviewKind::Figure, targets::figures(l)),
+        (ReviewKind::Table, targets::tables(l)),
+        (ReviewKind::Equation, targets::equations(l)),
+    ] {
+        for t in list {
+            let pos = l.screen_pos(t.pos);
+            if visible(pos.line) && !items.iter().any(|(p, _)| *p == pos) {
+                let target = Target::Review(kind);
+                items.push((pos, Selection { target, at: t.pos }));
+            }
+        }
+    }
+    items.sort_by_key(|(p, _)| *p);
+    let keys = LETTERS
+        .chars()
+        .chain(LETTERS.chars().map(|c| c.to_ascii_uppercase()));
+    items
+        .into_iter()
+        .zip(keys)
+        .map(|((pos, sel), key)| (Label { pos, at: pos, key }, sel))
+        .unzip()
 }
 
 /// The cell just after a match, on the line where the match ends, or the
@@ -199,21 +241,5 @@ mod tests {
         let (_, labels) = pattern_labels(&l, 0, 5, Pos { line: 9, col: 0 }, "a");
         let keys: Vec<char> = labels.iter().map(|l| l.key).collect();
         assert!(!keys.contains(&'b') && !keys.contains(&'B'));
-    }
-
-    #[test]
-    fn block_labels_mark_each_block_start() {
-        let d = doc(vec![
-            heading(1, "Intro", Some("1")),
-            para("text"),
-            list(&["one", "two"], false),
-        ]);
-        let l = DocLayout::build(&d, 40, &opts());
-        let labels = block_labels(&l, 0, 20, Pos { line: 0, col: 2 });
-        let lines: Vec<usize> = labels.iter().map(|l| l.pos.line).collect();
-        assert_eq!(lines, vec![2, 4, 5]);
-        // Past the bullet onto the text.
-        assert_eq!(labels[1].pos.col, 2);
-        assert_eq!(labels[0].key, 'a');
     }
 }

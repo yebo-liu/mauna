@@ -8,10 +8,16 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use std::time::Duration;
+
 use super::{
-    Command, Feed, FindKind, Fold, LeaderCmd, Motion, PendingKind, PickKind, ReviewKind,
+    Command, Feed, FindKind, Fold, KeyMode, LeaderCmd, Motion, PendingKind, PickKind, ReviewKind,
     ReviewMode, Scroll, TextObject, UiToggle, VisualKind, WindowCmd, YankTarget,
 };
+
+/// How long `y` waits for a second `y` before acting alone, as in Zotero
+/// Vim Plus.
+pub const Y_TIMEOUT: Duration = Duration::from_millis(800);
 
 /// A key that waits for one more key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,8 +40,14 @@ enum Prefix {
     Object { around: bool },
     /// `Ctrl-w`: `w`, `h`, `l`, `p`.
     Window,
-    /// `Space`, then a command or a group key (`s`, `z`, `r`, ...), then a command.
+    /// `Space`, then a command or a group key (`f`, `z`, `r`, ...), then a command.
     Leader(Option<char>),
+    /// `d` in normal mode: `dm` or `dM`.
+    Delete,
+    /// `dm`: the next key names the mark to delete.
+    DeleteMark,
+    /// `gi` in visual mode: `w " ( [ {`.
+    GInner,
 }
 
 impl Prefix {
@@ -59,6 +71,9 @@ impl Prefix {
             Prefix::Object { around } => PendingKind::Object { around },
             Prefix::Window => PendingKind::Window,
             Prefix::Leader(group) => PendingKind::Leader { group },
+            Prefix::Delete => PendingKind::Delete,
+            Prefix::DeleteMark => PendingKind::DeleteMark,
+            Prefix::GInner => PendingKind::GInner,
         }
     }
 }
@@ -106,8 +121,11 @@ enum Action {
     Command(Command),
     /// Wait for one more key.
     Prefix(Prefix),
-    /// `y` in normal mode: start a yank, or `yy` when one is pending.
+    /// `y` in cursor mode: start a yank, or `yy` when one is pending.
     Yank,
+    /// `y` in normal or visual mode: act alone after [`Y_TIMEOUT`], or as
+    /// `yy` when another `y` comes first.
+    YWait,
     /// `i`/`a` + `w W s p`.
     Object(TextObject),
 }
@@ -132,11 +150,15 @@ pub struct VimParser {
     prefix: Option<Prefix>,
     /// Keys of the pending sequence, for the status row.
     keys: String,
+    /// The table the pending sequence was read with.
+    mode: Option<KeyMode>,
+    /// A `y` waiting for a second `y` (normal and visual mode).
+    y_wait: bool,
 }
 
 impl VimParser {
-    /// Feed one key. `in_visual` changes the meaning of `o`, `y`, `i` and `a`.
-    pub fn feed(&mut self, event: KeyEvent, in_visual: bool) -> Feed {
+    /// Feed one key, read with the key table of `mode`.
+    pub fn feed(&mut self, event: KeyEvent, mode: KeyMode) -> Feed {
         let Some(key) = Key::from_event(event) else {
             return self.ignore();
         };
@@ -149,15 +171,28 @@ impl VimParser {
             Key::Char(c) => self.keys.push(c),
             _ => {}
         }
+        self.mode = Some(mode);
+        if std::mem::take(&mut self.y_wait) {
+            return match key {
+                Key::Char('y') if mode == KeyMode::Normal => {
+                    self.finish(Command::YankItem { comment: true })
+                }
+                Key::Char('y') => self.finish(Command::Yank {
+                    target: YankTarget::Object(TextObject::Paragraph { around: false }),
+                    count: None,
+                }),
+                _ => self.ignore(),
+            };
+        }
         let action = match self.prefix.take() {
-            Some(prefix) => complete(prefix, key),
+            Some(prefix) => complete(prefix, key, mode),
             None => {
                 if let Some(digit) = self.count_digit(key) {
                     let count = self.count.unwrap_or(0);
                     self.count = Some(count.saturating_mul(10).saturating_add(digit));
                     return self.pending();
                 }
-                lookup(key, self.total_count(), in_visual, self.yank.is_some())
+                lookup(key, self.total_count(), mode, self.yank.is_some())
             }
         };
         match action {
@@ -168,7 +203,29 @@ impl VimParser {
 
     /// True when no count or prefix is pending.
     pub fn is_idle(&self) -> bool {
-        self.count.is_none() && self.yank.is_none() && self.prefix.is_none()
+        self.count.is_none() && self.yank.is_none() && self.prefix.is_none() && !self.y_wait
+    }
+
+    /// True while a `y` waits to see whether a second `y` follows.
+    pub fn flushable(&self) -> bool {
+        self.y_wait
+    }
+
+    /// The command a waiting `y` stands for once [`Y_TIMEOUT`] has passed:
+    /// the selected item (normal mode) or the selection (visual mode).
+    pub fn flush(&mut self) -> Option<Command> {
+        if !self.y_wait {
+            return None;
+        }
+        let mode = self.mode;
+        self.reset();
+        Some(match mode {
+            Some(KeyMode::Visual) => Command::Yank {
+                target: YankTarget::Selection,
+                count: None,
+            },
+            _ => Command::YankItem { comment: false },
+        })
     }
 
     /// What the next key would complete, for the which-key panel: the pending
@@ -187,6 +244,8 @@ impl VimParser {
         self.yank = None;
         self.prefix = None;
         self.keys.clear();
+        self.mode = None;
+        self.y_wait = false;
     }
 
     /// The digit `key` adds to the count: `1`-`9` always, `0` only once a count has started.
@@ -230,6 +289,12 @@ impl VimParser {
                 });
                 self.pending()
             }
+            Action::YWait if !yanking => {
+                self.count = None;
+                self.y_wait = true;
+                self.pending()
+            }
+            Action::YWait => self.ignore(),
             Action::Prefix(prefix) if !yanking || prefix.ends_in_target() => {
                 self.prefix = Some(prefix);
                 self.pending()
@@ -255,9 +320,106 @@ impl VimParser {
     }
 }
 
-/// The key table: what `key` means when no prefix is pending. `count` is the
-/// count the command would get; `yanking` is true while `y` waits for a target.
-fn lookup(key: Key, count: Option<usize>, visual: bool, yanking: bool) -> Option<Action> {
+/// The key table of `mode`: what `key` means when no prefix is pending.
+/// `count` is the count the command would get; `yanking` is true while `y`
+/// waits for a target (cursor mode only).
+fn lookup(key: Key, count: Option<usize>, mode: KeyMode, yanking: bool) -> Option<Action> {
+    match mode {
+        KeyMode::Normal => normal_key(key, count),
+        KeyMode::Cursor => cursor_key(key, count, false, yanking),
+        KeyMode::Visual => cursor_key(key, count, true, yanking),
+    }
+}
+
+/// Normal mode, as Zotero Vim Plus's reader: the page scrolls and keys act
+/// on the selected item.
+fn normal_key(key: Key, count: Option<usize>) -> Option<Action> {
+    use Action::{Command as Cmd, Motion as Mv, Prefix as Pre, Scroll as Sc};
+    let page = |forward| Cmd(Command::Page { forward, count });
+    let action = match key {
+        Key::Char(c) => match c {
+            'j' => Sc(Scroll::LineDown),
+            'k' => Sc(Scroll::LineUp),
+            'h' => page(false),
+            'l' => page(true),
+            'G' => Mv(Motion::FileEnd),
+            '{' => Mv(Motion::ParaBack),
+            '}' => Mv(Motion::ParaFwd),
+            '%' if count.is_some() => Mv(Motion::Percent),
+            'f' => Cmd(Command::Hints),
+            'g' => Pre(Prefix::G),
+            'z' => Pre(Prefix::Z),
+            'Z' => Pre(Prefix::BigZ),
+            '[' => Pre(Prefix::Bracket { forward: false }),
+            ']' => Pre(Prefix::Bracket { forward: true }),
+            'm' => Pre(Prefix::Mark),
+            '\'' => Pre(Prefix::Quote { exact: false }),
+            '`' => Pre(Prefix::Quote { exact: true }),
+            'd' => Pre(Prefix::Delete),
+            'y' => Action::YWait,
+            'v' => Cmd(Command::Visual(VisualKind::Char)),
+            'c' => Cmd(Command::EnterCursor),
+            'C' => Cmd(Command::Flash { visual: false }),
+            'V' => Cmd(Command::Flash { visual: true }),
+            ':' => Cmd(Command::CommandLine),
+            'R' => Cmd(Command::ToggleSidebar),
+            'o' => Cmd(Command::ToggleOutline),
+            ' ' => Pre(Prefix::Leader(None)),
+            '/' => Cmd(Command::StartSearch { forward: true }),
+            '?' => Cmd(Command::ToggleHelp),
+            'n' => Cmd(Command::SearchNext {
+                reverse: false,
+                count,
+            }),
+            'N' => Cmd(Command::SearchNext {
+                reverse: true,
+                count,
+            }),
+            '*' => Cmd(Command::SearchWord {
+                forward: true,
+                count,
+            }),
+            '#' => Cmd(Command::SearchWord {
+                forward: false,
+                count,
+            }),
+            'q' => Cmd(Command::Quit),
+            _ => return None,
+        },
+        Key::Ctrl(c) => match c {
+            'e' => Sc(Scroll::LineDown),
+            'y' => Sc(Scroll::LineUp),
+            'd' => Sc(Scroll::HalfDown),
+            'u' => Sc(Scroll::HalfUp),
+            'f' => Sc(Scroll::PageDown),
+            'b' => Sc(Scroll::PageUp),
+            'o' => Cmd(Command::JumpOlder { count }),
+            'i' => Cmd(Command::JumpNewer { count }),
+            'w' => Pre(Prefix::Window),
+            'h' => Cmd(Command::Window(WindowCmd::Left)),
+            'l' => Cmd(Command::Window(WindowCmd::Right)),
+            _ => return None,
+        },
+        Key::Special(code) => match code {
+            KeyCode::Down => Sc(Scroll::LineDown),
+            KeyCode::Up => Sc(Scroll::LineUp),
+            KeyCode::Left => page(false),
+            KeyCode::Right => page(true),
+            KeyCode::Enter => Cmd(Command::Activate),
+            KeyCode::Home => Mv(Motion::FileStart),
+            KeyCode::End => Mv(Motion::FileEnd),
+            KeyCode::PageDown => Sc(Scroll::PageDown),
+            KeyCode::PageUp => Sc(Scroll::PageUp),
+            KeyCode::Tab => Cmd(Command::JumpNewer { count }),
+            KeyCode::F(1) => Cmd(Command::ToggleHelp),
+            _ => return None,
+        },
+    };
+    Some(action)
+}
+
+/// Cursor mode (`c`) and visual mode: Vim's motions move a cursor.
+fn cursor_key(key: Key, count: Option<usize>, visual: bool, yanking: bool) -> Option<Action> {
     use Action::{Command as Cmd, Motion as Mv, Prefix as Pre, Scroll as Sc};
 
     let action = match key {
@@ -300,30 +462,22 @@ fn lookup(key: Key, count: Option<usize>, visual: bool, yanking: bool) -> Option
             '\'' => Pre(Prefix::Quote { exact: false }),
             '`' => Pre(Prefix::Quote { exact: true }),
             'i' | 'a' if visual || yanking => Pre(Prefix::Object { around: c == 'a' }),
-            's' => Cmd(Command::Label { structural: false }),
-            'S' => Cmd(Command::Label { structural: true }),
+            'C' if !visual => Cmd(Command::Flash { visual: false }),
+            'V' if visual => Cmd(Command::Flash { visual: true }),
+            '#' if visual => Cmd(Command::SearchSelection),
             ':' => Cmd(Command::CommandLine),
             'R' => Cmd(Command::ToggleSidebar),
             'K' => Cmd(Command::Popup),
 
-            'y' if visual => Cmd(Command::Yank {
-                target: YankTarget::Selection,
-                count: None,
-            }),
+            'y' if visual => Action::YWait,
             'y' => Action::Yank,
             'o' if visual => Cmd(Command::SwapVisualEnds),
             'o' => Cmd(Command::ToggleOutline),
             'v' => Cmd(Command::Visual(VisualKind::Char)),
             'V' => Cmd(Command::Visual(VisualKind::Line)),
 
-            'd' => Sc(Scroll::HalfDown),
-            'u' => Sc(Scroll::HalfUp),
-            // The leader key, as in LazyVim: a menu of commands.
             ' ' => Pre(Prefix::Leader(None)),
-
             '/' => Cmd(Command::StartSearch { forward: true }),
-            // `?` is help here, not vim's backward search: `/` then `N`
-            // searches backward.
             '?' => Cmd(Command::ToggleHelp),
             'n' => Cmd(Command::SearchNext {
                 reverse: false,
@@ -341,7 +495,6 @@ fn lookup(key: Key, count: Option<usize>, visual: bool, yanking: bool) -> Option
                 forward: false,
                 count,
             }),
-
             'q' => Cmd(Command::Quit),
             _ => return None,
         },
@@ -356,7 +509,6 @@ fn lookup(key: Key, count: Option<usize>, visual: bool, yanking: bool) -> Option
             // Most terminals send Ctrl-i as Tab; some report it as is.
             'i' => Cmd(Command::JumpNewer { count }),
             'w' => Pre(Prefix::Window),
-            // As LazyVim's window keys; Backspace is a separate key.
             'h' => Cmd(Command::Window(WindowCmd::Left)),
             'l' => Cmd(Command::Window(WindowCmd::Right)),
             _ => return None,
@@ -378,26 +530,38 @@ fn lookup(key: Key, count: Option<usize>, visual: bool, yanking: bool) -> Option
     Some(action)
 }
 
-/// What the key after `prefix` means; `None` when it does not complete it.
-fn complete(prefix: Prefix, key: Key) -> Option<Action> {
-    use Action::{Command as Cmd, Motion as Mv, Object as Obj, Scroll as Sc};
+/// What the key after `prefix` means in `mode`; `None` when it does not
+/// complete it.
+fn complete(prefix: Prefix, key: Key, mode: KeyMode) -> Option<Action> {
+    use Action::{Command as Cmd, Motion as Mv, Object as Obj, Prefix as Pre, Scroll as Sc};
 
     let c = match (prefix, key) {
         (Prefix::Window, Key::Ctrl('w')) => 'w',
         (_, Key::Char(c)) => c,
         _ => return None,
     };
+    let moving = mode != KeyMode::Normal;
+    let mark = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
     let action = match (prefix, c) {
         (Prefix::G, 'g') => Mv(Motion::FileStart),
-        (Prefix::G, 'e') => Mv(Motion::WordEndBack { big: false }),
-        (Prefix::G, 'E') => Mv(Motion::WordEndBack { big: true }),
-        (Prefix::G, 'j') => Mv(Motion::Down),
-        (Prefix::G, 'k') => Mv(Motion::Up),
+        (Prefix::G, 'e') if moving => Mv(Motion::WordEndBack { big: false }),
+        (Prefix::G, 'E') if moving => Mv(Motion::WordEndBack { big: true }),
+        (Prefix::G, 'j') if moving => Mv(Motion::Down),
+        (Prefix::G, 'k') if moving => Mv(Motion::Up),
+        (Prefix::G, 'i') if mode == KeyMode::Visual => Pre(Prefix::GInner),
         // LSP's "references": where the work under the cursor is cited.
         (Prefix::G, 'r') => Cmd(Command::References),
         (Prefix::G, 'x') => Cmd(Command::OpenLink),
         (Prefix::G, 'd') => Cmd(Command::GotoTarget),
         (Prefix::G, 'z') => Cmd(Command::OpenInZotero),
+        (Prefix::GInner, 'w') => Obj(TextObject::Word {
+            around: false,
+            big: false,
+        }),
+        (Prefix::GInner, '"') => Obj(TextObject::Quote),
+        (Prefix::GInner, '(') => Obj(TextObject::Paren),
+        (Prefix::GInner, '[') => Obj(TextObject::Bracket),
+        (Prefix::GInner, '{') => Obj(TextObject::Brace),
         (Prefix::Z, 'z') => Sc(Scroll::CursorCenter),
         (Prefix::Z, 't') => Sc(Scroll::CursorTop),
         (Prefix::Z, 'b') => Sc(Scroll::CursorBottom),
@@ -405,12 +569,12 @@ fn complete(prefix: Prefix, key: Key) -> Option<Action> {
         (Prefix::Z, 'k') => Mv(Motion::SectionBack),
         (Prefix::Z, c) => Cmd(Command::Fold(fold(c)?)),
         (Prefix::BigZ, 'Z' | 'Q') => Cmd(Command::Quit),
-        (Prefix::Bracket { forward: false }, '[') => Mv(Motion::SectionBack),
-        (Prefix::Bracket { forward: true }, ']') => Mv(Motion::SectionFwd),
+        (Prefix::Bracket { forward: false }, '[' | 's') => Mv(Motion::SectionBack),
+        (Prefix::Bracket { forward: true }, ']' | 's') => Mv(Motion::SectionFwd),
         (Prefix::Bracket { forward }, 'c' | 'h' | 'a' | 'r' | 'n' | 'f' | 't' | 'e' | 'u') => {
             Mv(Motion::Review {
                 kind: match c {
-                    // `h` for hunk, as gitsigns in LazyVim.
+                    // `h` for hunk, as gitsigns.
                     'c' | 'h' => ReviewKind::Change,
                     'a' => ReviewKind::Comment,
                     'r' => ReviewKind::Citation,
@@ -430,10 +594,13 @@ fn complete(prefix: Prefix, key: Key) -> Option<Action> {
         (Prefix::Window, 'p') => Cmd(Command::Window(WindowCmd::Previous)),
         (Prefix::Window, 'c' | 'q' | 'o') => Cmd(Command::Window(WindowCmd::Close)),
         (Prefix::Find(kind), c) => Mv(Motion::Find { kind, c }),
-        (Prefix::Mark, 'a'..='z') => Cmd(Command::SetMark(c)),
-        (Prefix::Quote { exact }, 'a'..='z') => Cmd(Command::JumpMark { mark: c, exact }),
+        (Prefix::Mark, c) if mark(c) => Cmd(Command::SetMark(c)),
+        (Prefix::Quote { exact }, c) if mark(c) => Cmd(Command::JumpMark { mark: c, exact }),
         // `''` and ``` `` ``` both mean the position before the last jump, stored as '`'.
         (Prefix::Quote { exact }, '\'' | '`') => Cmd(Command::JumpMark { mark: '`', exact }),
+        (Prefix::Delete, 'm') => Pre(Prefix::DeleteMark),
+        (Prefix::Delete, 'M') => Cmd(Command::DeleteAllMarks),
+        (Prefix::DeleteMark, c) if mark(c) => Cmd(Command::DeleteMark(c)),
         (Prefix::Object { around }, 'w') => Obj(TextObject::Word { around, big: false }),
         (Prefix::Object { around }, 'W') => Obj(TextObject::Word { around, big: true }),
         (Prefix::Object { around }, 's') => Obj(TextObject::Sentence { around }),
@@ -443,7 +610,8 @@ fn complete(prefix: Prefix, key: Key) -> Option<Action> {
     Some(action)
 }
 
-/// `Space` (then `group`) and `c`: a group, or a command.
+/// `Space` (then `group`) and `c`: a group, or a command. As in Zotero Vim
+/// Plus, with doxx's own groups (`z` Zotero, `u` toggles) on its free keys.
 fn leader(group: Option<char>, c: char) -> Option<Action> {
     use Action::{Command as Cmd, Prefix as Pre};
     use LeaderCmd as L;
@@ -451,32 +619,42 @@ fn leader(group: Option<char>, c: char) -> Option<Action> {
     let pick = |k| Cmd(Command::Leader(L::Pick(k)));
     let run = |cmd| Cmd(Command::Leader(cmd));
     let action = match (group, c) {
-        // The top level and the groups follow LazyVim where doxx has the
-        // same thing: `e` explorer, `x` Trouble's list, `c s` the outline,
-        // `u` toggles, `w` windows, `f o` open in the system app.
-        (None, ' ') => pick(PickKind::Headings),
-        (None, '/') => pick(PickKind::Text),
-        (None, ':') => Cmd(Command::CommandLine),
-        (None, '?') => Cmd(Command::ToggleHelp),
-        (None, 'e' | 'o') => Cmd(Command::ToggleOutline),
-        (None, 's' | 'z' | 'r' | 'u' | 'y' | 'w' | 'x' | 'c' | 'f' | 'q') => {
-            Pre(Prefix::Leader(Some(c)))
-        }
+        (None, '/') => Cmd(Command::ToggleHelp),
+        (None, 'e') => Cmd(Command::ToggleOutline),
+        (None, 'm') => pick(PickKind::Marks),
+        (None, 'o') => run(L::OpenFile),
+        (None, 'q') => Cmd(Command::Quit),
+        (None, 'p') => run(L::Settings),
+        (None, 'f' | 'r' | 'y' | 'w' | 'z' | 'u') => Pre(Prefix::Leader(Some(c))),
 
-        (Some('s'), 's') => pick(PickKind::Headings),
-        (Some('s'), 'f') => pick(PickKind::Figures),
-        (Some('s'), 't') => pick(PickKind::Tables),
-        (Some('s'), 'e') => pick(PickKind::Equations),
-        (Some('s'), 'c') => pick(PickKind::Citations),
-        (Some('s'), 'a') => pick(PickKind::Comments),
-        (Some('s'), 'n') => pick(PickKind::Notes),
-        (Some('s'), 'l') => pick(PickKind::Links),
-        (Some('s'), 'm') => pick(PickKind::Marks),
-        (Some('s'), 'j') => pick(PickKind::Jumps),
-        (Some('s'), 'g' | 'b') => pick(PickKind::Text),
-        (Some('s'), 'w') => run(L::GrepWord),
-        (Some('s'), 'R') => run(L::Resume),
-        (Some('s'), 'k' | 'h') => Cmd(Command::ToggleHelp),
+        (Some('f'), 'h') => pick(PickKind::Headings),
+        (Some('f'), 'g') => pick(PickKind::Captions),
+        (Some('f'), 'c') => pick(PickKind::Citations),
+        (Some('f'), 'a') => pick(PickKind::Comments),
+        (Some('f'), 'n') => pick(PickKind::Notes),
+        (Some('f'), 'l') => pick(PickKind::Links),
+        (Some('f'), 'e') => pick(PickKind::Equations),
+        (Some('f'), 'j') => pick(PickKind::Jumps),
+        (Some('f'), '/') => pick(PickKind::Text),
+        (Some('f'), 'w') => run(L::GrepWord),
+        (Some('f'), 'r') => run(L::Resume),
+
+        (Some('r'), 'r') => Cmd(Command::CycleReview),
+        (Some('r'), 'm') => run(L::SetReview(ReviewMode::Markup)),
+        (Some('r'), 'f') => run(L::SetReview(ReviewMode::Final)),
+        (Some('r'), 'o') => run(L::SetReview(ReviewMode::Original)),
+        (Some('r'), 'n') => Cmd(Command::ToggleSidebar),
+        (Some('r'), 'c') => run(L::SidebarTab(ReviewKind::Change)),
+        (Some('r'), 'a') => run(L::SidebarTab(ReviewKind::Comment)),
+        (Some('r'), 't') => run(L::ToggleTheme),
+
+        (Some('y'), 'y') => run(L::CopyCitekey),
+        (Some('y'), 'r') => run(L::CopyReference),
+        (Some('y'), 'd') => Cmd(Command::CopyDocument),
+
+        (Some('w'), 'w') => Cmd(Command::Window(WindowCmd::Next)),
+        (Some('w'), 'h') => Cmd(Command::Window(WindowCmd::Left)),
+        (Some('w'), 'l') => Cmd(Command::Window(WindowCmd::Right)),
 
         (Some('z'), 'z') => Cmd(Command::OpenInZotero),
         (Some('z'), 'o') => Cmd(Command::OpenLink),
@@ -485,53 +663,15 @@ fn leader(group: Option<char>, c: char) -> Option<Action> {
         (Some('z'), 'k') => Cmd(Command::Popup),
         (Some('z'), 'y') => run(L::CopyReference),
         (Some('z'), 'm') => pick(PickKind::Missing),
-        (Some('z'), 'c') => pick(PickKind::Citations),
 
-        (Some('r'), 'r') => Cmd(Command::CycleReview),
-        (Some('r'), 'm') => run(L::SetReview(ReviewMode::Markup)),
-        (Some('r'), 'f') => run(L::SetReview(ReviewMode::Final)),
-        (Some('r'), 'o') => run(L::SetReview(ReviewMode::Original)),
-        (Some('r'), 's') => Cmd(Command::ToggleSidebar),
-        (Some('r'), 'c') => run(L::SidebarTab(ReviewKind::Change)),
-        (Some('r'), 'a') => run(L::SidebarTab(ReviewKind::Comment)),
-        (Some('r'), 'n') => run(L::SidebarTab(ReviewKind::Note)),
-
-        (Some('x'), 'x') => Cmd(Command::ToggleSidebar),
-
-        (Some('c'), 's') => Cmd(Command::ToggleOutline),
-
-        (Some('f'), 'o') => run(L::OpenFile),
-        (Some('f'), 's') => run(L::SaveAs),
-
-        (Some('u'), 'i') => run(L::Toggle(UiToggle::Images)),
+        (Some('u'), 'w') => run(L::Toggle(UiToggle::TextWidth)),
         (Some('u'), 'c') => run(L::Toggle(UiToggle::Color)),
-        (Some('u'), 'w' | 'z') => run(L::Toggle(UiToggle::TextWidth)),
-        (Some('u'), 'S') => run(L::Toggle(UiToggle::SmoothScroll)),
-        (Some('u'), 'k') => run(L::Toggle(UiToggle::WhichKey)),
-        (Some('u'), 'h') => run(L::Toggle(UiToggle::Highlight)),
-        (Some('u'), 'b') => run(L::Toggle(UiToggle::Background)),
+        (Some('u'), 'i') => run(L::Toggle(UiToggle::Images)),
         (Some('u'), 'l') => run(L::Toggle(UiToggle::Number)),
         (Some('u'), 'L') => run(L::Toggle(UiToggle::RelativeNumber)),
-        (Some('u'), 'r') => Cmd(Command::Escape),
-
-        (Some('y'), 'y') => Cmd(Command::Yank {
-            target: YankTarget::Line,
-            count: None,
-        }),
-        (Some('y'), 'p') => Cmd(Command::Yank {
-            target: YankTarget::Object(TextObject::Paragraph { around: false }),
-            count: None,
-        }),
-        (Some('y'), 'd') => Cmd(Command::CopyDocument),
-        (Some('y'), 'r') => run(L::CopyReference),
-
-        (Some('w'), 'w') => Cmd(Command::Window(WindowCmd::Next)),
-        (Some('w'), 'h') => Cmd(Command::Window(WindowCmd::Left)),
-        (Some('w'), 'l') => Cmd(Command::Window(WindowCmd::Right)),
-        (Some('w'), 'p') => Cmd(Command::Window(WindowCmd::Previous)),
-        (Some('w'), 'd') => Cmd(Command::Window(WindowCmd::Close)),
-
-        (Some('q'), 'q') => Cmd(Command::Quit),
+        (Some('u'), 'h') => run(L::Toggle(UiToggle::Highlight)),
+        (Some('u'), 'S') => run(L::Toggle(UiToggle::SmoothScroll)),
+        (Some('u'), 'k') => run(L::Toggle(UiToggle::WhichKey)),
         _ => return None,
     };
     Some(action)
@@ -582,27 +722,41 @@ mod tests {
         special(KeyCode::Esc)
     }
 
-    fn feed_str(p: &mut VimParser, s: &str, visual: bool) -> Vec<Feed> {
-        s.chars().map(|c| p.feed(key(c), visual)).collect()
+    fn feed_str(p: &mut VimParser, s: &str, mode: KeyMode) -> Vec<Feed> {
+        s.chars().map(|c| p.feed(key(c), mode)).collect()
     }
 
     /// Last feed of `s` typed into a fresh parser in normal mode.
     fn last(s: &str) -> Feed {
         let mut p = VimParser::default();
-        feed_str(&mut p, s, false).pop().expect("non-empty input")
+        feed_str(&mut p, s, KeyMode::Cursor)
+            .pop()
+            .expect("non-empty input")
+    }
+
+    /// Last feed of `s` typed into a fresh parser in `mode`.
+    fn last_in(mode: KeyMode, s: &str) -> Feed {
+        let mut p = VimParser::default();
+        feed_str(&mut p, s, mode).pop().expect("non-empty input")
+    }
+
+    fn last_key_in(mode: KeyMode, k: KeyEvent) -> Feed {
+        VimParser::default().feed(k, mode)
     }
 
     /// Last feed of `s` typed into a fresh parser in visual mode.
     fn last_v(s: &str) -> Feed {
         let mut p = VimParser::default();
-        feed_str(&mut p, s, true).pop().expect("non-empty input")
+        feed_str(&mut p, s, KeyMode::Visual)
+            .pop()
+            .expect("non-empty input")
     }
 
     /// Feed of `prefix` then `k` in normal mode.
     fn after(prefix: &str, k: KeyEvent) -> Feed {
         let mut p = VimParser::default();
-        feed_str(&mut p, prefix, false);
-        p.feed(k, false)
+        feed_str(&mut p, prefix, KeyMode::Cursor);
+        p.feed(k, KeyMode::Cursor)
     }
 
     fn last_key(k: KeyEvent) -> Feed {
@@ -653,8 +807,8 @@ mod tests {
     #[test]
     fn pending_shows_keys() {
         let mut p = VimParser::default();
-        assert_eq!(p.feed(key('2'), false), pending("2"));
-        assert_eq!(p.feed(key('g'), false), pending("2g"));
+        assert_eq!(p.feed(key('2'), KeyMode::Cursor), pending("2"));
+        assert_eq!(p.feed(key('g'), KeyMode::Cursor), pending("2g"));
         for s in [
             "10", "y", "y2", "2y3", "yi", "ya", "yg", "yf", "y]", "m", "'", "`", "f", "T", "]",
             "[", "z", "Z", "3f",
@@ -669,7 +823,7 @@ mod tests {
     fn each_key_of_a_sequence_reports() {
         let mut p = VimParser::default();
         assert_eq!(
-            feed_str(&mut p, "2y3w", false),
+            feed_str(&mut p, "2y3w", KeyMode::Cursor),
             vec![
                 pending("2"),
                 pending("2y"),
@@ -919,8 +1073,8 @@ mod tests {
 
     #[test]
     fn visual_keys() {
-        assert_eq!(last_v("y"), yank(YankTarget::Selection, None));
-        assert_eq!(last_v("3y"), yank(YankTarget::Selection, None));
+        assert!(matches!(last_v("y"), Feed::Pending(_)));
+        assert!(matches!(last_v("3y"), Feed::Pending(_)));
         assert_eq!(last_v("o"), cmd(Command::SwapVisualEnds));
         assert_eq!(
             last_v("ip"),
@@ -948,11 +1102,15 @@ mod tests {
         );
         assert_eq!(last_v("ix"), Feed::Ignored);
         assert_eq!(last_v("v"), cmd(Command::Visual(VisualKind::Char)));
-        assert_eq!(last_v("V"), cmd(Command::Visual(VisualKind::Line)));
+        // `V` is flash in visual mode, as in Zotero Vim Plus.
+        assert_eq!(last_v("V"), cmd(Command::Flash { visual: true }));
         assert_eq!(last_v("3j"), mv(Down, Some(3)));
         assert_eq!(last_v("gg"), mv(FileStart, None));
-        assert_eq!(last_v("d"), sc(Scroll::HalfDown, None));
-        assert_eq!(VimParser::default().feed(esc(), true), cmd(Command::Escape));
+        assert_eq!(last_v("d"), Feed::Ignored);
+        assert_eq!(
+            VimParser::default().feed(esc(), KeyMode::Visual),
+            cmd(Command::Escape)
+        );
         assert_eq!(last("o"), cmd(Command::ToggleOutline));
         assert_eq!(last("v"), cmd(Command::Visual(VisualKind::Char)));
         assert_eq!(last("V"), cmd(Command::Visual(VisualKind::Line)));
@@ -965,7 +1123,7 @@ mod tests {
     fn marks_and_jumps() {
         assert_eq!(last("ma"), cmd(Command::SetMark('a')));
         assert_eq!(last("mA"), Feed::Ignored);
-        assert_eq!(last("m1"), Feed::Ignored);
+        assert_eq!(last("m1"), cmd(Command::SetMark('1')));
         assert_eq!(
             last("'a"),
             cmd(Command::JumpMark {
@@ -980,7 +1138,13 @@ mod tests {
                 exact: true
             })
         );
-        assert_eq!(last("'1"), Feed::Ignored);
+        assert_eq!(
+            last("'1"),
+            cmd(Command::JumpMark {
+                mark: '1',
+                exact: false
+            })
+        );
         assert_eq!(last_key(ctrl('o')), cmd(Command::JumpOlder { count: None }));
         assert_eq!(
             after("3", ctrl('o')),
@@ -1011,47 +1175,168 @@ mod tests {
     }
 
     #[test]
-    fn space_is_the_leader() {
-        use crate::vim::{LeaderCmd, PickKind};
-        assert_eq!(last(" "), Feed::Pending("SPC ".into()));
-        assert_eq!(
-            last("  "),
-            cmd(Command::Leader(LeaderCmd::Pick(PickKind::Headings)))
-        );
-        assert_eq!(last(" s"), Feed::Pending("SPC s".into()));
-        assert_eq!(
-            last(" sf"),
-            cmd(Command::Leader(LeaderCmd::Pick(PickKind::Figures)))
-        );
-        assert_eq!(last(" zz"), cmd(Command::OpenInZotero));
-        assert_eq!(last(" zd"), cmd(Command::GotoTarget));
-        assert_eq!(last(" qq"), cmd(Command::Quit));
-        assert_eq!(last(" !"), Feed::Ignored);
-        // Keys that mean the same in LazyVim.
+    fn space_menu_as_in_zotero_vim_plus() {
+        use crate::vim::{LeaderCmd, PickKind, UiToggle};
         let lead = |c| cmd(Command::Leader(c));
-        assert_eq!(last(" e"), cmd(Command::ToggleOutline));
-        assert_eq!(last(" cs"), cmd(Command::ToggleOutline));
-        assert_eq!(last(" xx"), cmd(Command::ToggleSidebar));
-        assert_eq!(last(" fo"), lead(LeaderCmd::OpenFile));
-        assert_eq!(last(" sR"), lead(LeaderCmd::Resume));
-        assert_eq!(last(" sw"), lead(LeaderCmd::GrepWord));
-        assert_eq!(last(" sb"), lead(LeaderCmd::Pick(PickKind::Text)));
-        assert_eq!(last(" sj"), lead(LeaderCmd::Pick(PickKind::Jumps)));
-        assert_eq!(last(" sh"), cmd(Command::ToggleHelp));
-        assert_eq!(last(" wd"), cmd(Command::Window(WindowCmd::Close)));
-        assert_eq!(last(" ur"), cmd(Command::Escape));
-        let width = lead(LeaderCmd::Toggle(crate::vim::UiToggle::TextWidth));
-        assert_eq!(last(" uz"), width);
-        assert_eq!(last(" uw"), width);
-        assert_eq!(
-            last(" uS"),
-            lead(LeaderCmd::Toggle(crate::vim::UiToggle::SmoothScroll))
-        );
-        // Spelling in LazyVim, so nothing here.
-        assert_eq!(last(" us"), Feed::Ignored);
-        assert_eq!(last(" s!"), Feed::Ignored);
+        let pick = |k| lead(LeaderCmd::Pick(k));
+        let n = |s: &str| last_in(KeyMode::Normal, s);
+        assert_eq!(n(" "), Feed::Pending("SPC ".into()));
+        assert_eq!(n(" /"), cmd(Command::ToggleHelp));
+        assert_eq!(n(" e"), cmd(Command::ToggleOutline));
+        assert_eq!(n(" fh"), pick(PickKind::Headings));
+        assert_eq!(n(" fg"), pick(PickKind::Captions));
+        assert_eq!(n(" fc"), pick(PickKind::Citations));
+        assert_eq!(n(" fa"), pick(PickKind::Comments));
+        assert_eq!(n(" fe"), pick(PickKind::Equations));
+        assert_eq!(n(" fj"), pick(PickKind::Jumps));
+        assert_eq!(n(" f/"), pick(PickKind::Text));
+        assert_eq!(n(" fw"), lead(LeaderCmd::GrepWord));
+        assert_eq!(n(" fr"), lead(LeaderCmd::Resume));
+        assert_eq!(n(" m"), pick(PickKind::Marks));
+        assert_eq!(n(" rr"), cmd(Command::CycleReview));
+        assert_eq!(n(" rn"), cmd(Command::ToggleSidebar));
+        assert_eq!(n(" rt"), lead(LeaderCmd::ToggleTheme));
+        assert_eq!(n(" yy"), lead(LeaderCmd::CopyCitekey));
+        assert_eq!(n(" yr"), lead(LeaderCmd::CopyReference));
+        assert_eq!(n(" o"), lead(LeaderCmd::OpenFile));
+        assert_eq!(n(" q"), cmd(Command::Quit));
+        assert_eq!(n(" p"), lead(LeaderCmd::Settings));
+        assert_eq!(n(" wl"), cmd(Command::Window(WindowCmd::Right)));
+        assert_eq!(n(" zz"), cmd(Command::OpenInZotero));
+        assert_eq!(n(" zd"), cmd(Command::GotoTarget));
+        assert_eq!(n(" ul"), lead(LeaderCmd::Toggle(UiToggle::Number)));
+        assert_eq!(n(" uS"), lead(LeaderCmd::Toggle(UiToggle::SmoothScroll)));
+        // Gone: LazyVim's keys and the old groups.
+        for s in ["  ", " :", " ?", " xx", " cs", " ss", " uz", " s", " !"] {
+            assert_eq!(n(s), Feed::Ignored, "{s:?}");
+        }
+        // The menu works with a cursor too.
+        assert_eq!(last(" fh"), pick(PickKind::Headings));
         // Counts and a pending yank do not carry into the menu.
         assert_eq!(last("y "), Feed::Ignored);
+    }
+
+    #[test]
+    fn normal_mode_reads_as_zotero_vim_plus() {
+        use crate::vim::VisualKind;
+        let n = |s: &str| last_in(KeyMode::Normal, s);
+        let page = |forward, count| cmd(Command::Page { forward, count });
+        assert_eq!(n("j"), sc(Scroll::LineDown, None));
+        assert_eq!(n("3k"), sc(Scroll::LineUp, Some(3)));
+        assert_eq!(n("l"), page(true, None));
+        assert_eq!(n("2h"), page(false, Some(2)));
+        assert_eq!(n("gg"), mv(FileStart, None));
+        assert_eq!(n("G"), mv(FileEnd, None));
+        assert_eq!(n("]s"), mv(SectionFwd, None));
+        assert_eq!(n("[s"), mv(SectionBack, None));
+        assert_eq!(n("]]"), mv(SectionFwd, None));
+        assert_eq!(n("}"), mv(ParaFwd, None));
+        assert_eq!(
+            n("]a"),
+            mv(
+                Motion::Review {
+                    kind: ReviewKind::Comment,
+                    forward: true
+                },
+                None
+            )
+        );
+        assert_eq!(n("f"), cmd(Command::Hints));
+        assert_eq!(n("c"), cmd(Command::EnterCursor));
+        assert_eq!(n("C"), cmd(Command::Flash { visual: false }));
+        assert_eq!(n("V"), cmd(Command::Flash { visual: true }));
+        assert_eq!(n("v"), cmd(Command::Visual(VisualKind::Char)));
+        assert_eq!(n("ma"), cmd(Command::SetMark('a')));
+        assert_eq!(n("m1"), cmd(Command::SetMark('1')));
+        assert_eq!(
+            n("`a"),
+            cmd(Command::JumpMark {
+                mark: 'a',
+                exact: true
+            })
+        );
+        assert_eq!(n("dma"), cmd(Command::DeleteMark('a')));
+        assert_eq!(n("dM"), cmd(Command::DeleteAllMarks));
+        assert_eq!(n("R"), cmd(Command::ToggleSidebar));
+        assert_eq!(n("gd"), cmd(Command::GotoTarget));
+        assert_eq!(n("gr"), cmd(Command::References));
+        assert_eq!(
+            last_key_in(KeyMode::Normal, special(KeyCode::Enter)),
+            cmd(Command::Activate)
+        );
+        assert_eq!(
+            last_key_in(KeyMode::Normal, ctrl('d')),
+            sc(Scroll::HalfDown, None)
+        );
+        // Cursor motions and the old keys are not normal mode's.
+        for s in ["w", "e", "b", "0", "$", "H", "K", "s", "S", "u", "ge", "x"] {
+            assert_eq!(n(s), Feed::Ignored, "{s:?}");
+        }
+    }
+
+    #[test]
+    fn y_waits_for_a_second_y() {
+        let mut p = VimParser::default();
+        assert!(matches!(
+            p.feed(key('y'), KeyMode::Normal),
+            Feed::Pending(_)
+        ));
+        assert!(p.flushable());
+        assert_eq!(p.flush(), Some(Command::YankItem { comment: false }));
+        assert!(p.is_idle());
+        assert_eq!(p.flush(), None);
+        assert_eq!(
+            last_in(KeyMode::Normal, "yy"),
+            cmd(Command::YankItem { comment: true })
+        );
+        // Another key drops the `y` and is not run.
+        let mut p = VimParser::default();
+        p.feed(key('y'), KeyMode::Normal);
+        assert_eq!(p.feed(key('j'), KeyMode::Normal), Feed::Ignored);
+        assert!(!p.flushable());
+        // Visual: `y` alone copies the selection, `yy` the paragraph.
+        let mut p = VimParser::default();
+        p.feed(key('y'), KeyMode::Visual);
+        assert_eq!(
+            p.flush(),
+            Some(Command::Yank {
+                target: YankTarget::Selection,
+                count: None
+            })
+        );
+        assert_eq!(
+            last_v("yy"),
+            yank(
+                YankTarget::Object(TextObject::Paragraph { around: false }),
+                None
+            )
+        );
+        // Cursor mode keeps Vim's operator.
+        assert_eq!(last("yy"), yank(YankTarget::Line, None));
+    }
+
+    #[test]
+    fn visual_mode_inner_objects_and_search() {
+        assert_eq!(last_v("gi("), cmd(Command::SelectObject(TextObject::Paren)));
+        assert_eq!(
+            last_v("gi\""),
+            cmd(Command::SelectObject(TextObject::Quote))
+        );
+        assert_eq!(
+            last_v("gi["),
+            cmd(Command::SelectObject(TextObject::Bracket))
+        );
+        assert_eq!(last_v("gi{"), cmd(Command::SelectObject(TextObject::Brace)));
+        assert_eq!(
+            last_v("giw"),
+            cmd(Command::SelectObject(TextObject::Word {
+                around: false,
+                big: false
+            }))
+        );
+        assert_eq!(last_v("#"), cmd(Command::SearchSelection));
+        assert_eq!(last_v("V"), cmd(Command::Flash { visual: true }));
+        assert_eq!(last("C"), cmd(Command::Flash { visual: false }));
     }
 
     #[test]
@@ -1078,9 +1363,9 @@ mod tests {
 
     #[test]
     fn scrolls() {
-        assert_eq!(last("d"), sc(Scroll::HalfDown, None));
-        assert_eq!(last("3d"), sc(Scroll::HalfDown, Some(3)));
-        assert_eq!(last("u"), sc(Scroll::HalfUp, None));
+        assert_eq!(last_key(ctrl('d')), sc(Scroll::HalfDown, None));
+        assert_eq!(after("3", ctrl('d')), sc(Scroll::HalfDown, Some(3)));
+        assert_eq!(last_key(ctrl('u')), sc(Scroll::HalfUp, None));
         assert_eq!(last("zz"), sc(Scroll::CursorCenter, None));
         assert_eq!(last("zt"), sc(Scroll::CursorTop, None));
         assert_eq!(last("zb"), sc(Scroll::CursorBottom, None));
@@ -1143,9 +1428,12 @@ mod tests {
     #[test]
     fn unknown_sequence_is_ignored_and_resets() {
         let mut p = VimParser::default();
-        assert_eq!(feed_str(&mut p, "5gq", false).pop(), Some(Feed::Ignored));
+        assert_eq!(
+            feed_str(&mut p, "5gq", KeyMode::Cursor).pop(),
+            Some(Feed::Ignored)
+        );
         assert!(p.is_idle());
-        assert_eq!(p.feed(key('j'), false), mv(Down, None));
+        assert_eq!(p.feed(key('j'), KeyMode::Cursor), mv(Down, None));
         // The key that breaks a sequence is not reread as a command of its own.
         assert_eq!(last("zx"), Feed::Ignored);
         assert_eq!(last("zl"), Feed::Ignored);
@@ -1190,31 +1478,34 @@ mod tests {
         assert_eq!(last("K"), cmd(Command::Popup));
         let mut p = VimParser::default();
         let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
-        assert!(matches!(p.feed(ctrl('w'), false), Feed::Pending(_)));
+        assert!(matches!(
+            p.feed(ctrl('w'), KeyMode::Cursor),
+            Feed::Pending(_)
+        ));
         assert_eq!(
-            p.feed(ctrl('w'), false),
+            p.feed(ctrl('w'), KeyMode::Cursor),
             cmd(Command::Window(WindowCmd::Next))
         );
-        p.feed(ctrl('w'), false);
+        p.feed(ctrl('w'), KeyMode::Cursor);
         assert_eq!(
-            p.feed(key('l'), false),
+            p.feed(key('l'), KeyMode::Cursor),
             cmd(Command::Window(WindowCmd::Right))
         );
-        p.feed(ctrl('w'), false);
-        assert_eq!(p.feed(key('x'), false), Feed::Ignored);
+        p.feed(ctrl('w'), KeyMode::Cursor);
+        assert_eq!(p.feed(key('x'), KeyMode::Cursor), Feed::Ignored);
         for c in ['c', 'q', 'o'] {
-            p.feed(ctrl('w'), false);
+            p.feed(ctrl('w'), KeyMode::Cursor);
             assert_eq!(
-                p.feed(key(c), false),
+                p.feed(key(c), KeyMode::Cursor),
                 cmd(Command::Window(WindowCmd::Close))
             );
         }
         assert_eq!(
-            p.feed(ctrl('h'), false),
+            p.feed(ctrl('h'), KeyMode::Cursor),
             cmd(Command::Window(WindowCmd::Left))
         );
         assert_eq!(
-            p.feed(ctrl('l'), false),
+            p.feed(ctrl('l'), KeyMode::Cursor),
             cmd(Command::Window(WindowCmd::Right))
         );
     }
@@ -1231,10 +1522,10 @@ mod tests {
     #[test]
     fn escape_cancels_pending() {
         let mut p = VimParser::default();
-        p.feed(key('3'), false);
-        assert_eq!(p.feed(esc(), false), cmd(Command::Escape));
+        p.feed(key('3'), KeyMode::Cursor);
+        assert_eq!(p.feed(esc(), KeyMode::Cursor), cmd(Command::Escape));
         assert!(p.is_idle());
-        assert_eq!(p.feed(key('j'), false), mv(Down, None));
+        assert_eq!(p.feed(key('j'), KeyMode::Cursor), mv(Down, None));
         assert_eq!(last_key(esc()), cmd(Command::Escape));
         assert_eq!(last_key(ctrl('c')), cmd(Command::Escape));
         assert_eq!(after("yi", esc()), cmd(Command::Escape));
@@ -1265,10 +1556,10 @@ mod tests {
         let alt_j = KeyEvent::new(KeyCode::Char('j'), KeyModifiers::ALT);
         assert_eq!(last_key(alt_j), Feed::Ignored);
         let mut p = VimParser::default();
-        p.feed(key('2'), false);
-        assert_eq!(p.feed(alt_j, false), Feed::Ignored);
+        p.feed(key('2'), KeyMode::Cursor);
+        assert_eq!(p.feed(alt_j, KeyMode::Cursor), Feed::Ignored);
         assert!(p.is_idle());
-        assert_eq!(p.feed(key('j'), false), mv(Down, None));
+        assert_eq!(p.feed(key('j'), KeyMode::Cursor), mv(Down, None));
         let ctrl_down = KeyEvent::new(KeyCode::Down, KeyModifiers::CONTROL);
         assert_eq!(last_key(ctrl_down), Feed::Ignored);
     }
@@ -1278,14 +1569,14 @@ mod tests {
         let mut p = VimParser::default();
         assert!(p.is_idle());
         for s in ["2", "y", "2y", "g", "f", "m", "'"] {
-            feed_str(&mut p, s, false);
+            feed_str(&mut p, s, KeyMode::Cursor);
             assert!(!p.is_idle(), "{s}");
             p.reset();
             assert!(p.is_idle(), "{s}");
         }
-        feed_str(&mut p, "5y", false);
+        feed_str(&mut p, "5y", KeyMode::Cursor);
         p.reset();
-        assert_eq!(p.feed(key('j'), false), mv(Down, None));
+        assert_eq!(p.feed(key('j'), KeyMode::Cursor), mv(Down, None));
     }
 
     #[test]
@@ -1311,7 +1602,7 @@ mod tests {
         // `z` is not a prefix that `y` takes, so `yzc` never yanks.
         let mut p = VimParser::default();
         assert_eq!(
-            feed_str(&mut p, "yzc", false),
+            feed_str(&mut p, "yzc", KeyMode::Cursor),
             vec![pending("y"), Feed::Ignored, Feed::Ignored]
         );
     }
@@ -1328,14 +1619,8 @@ mod tests {
     }
 
     #[test]
-    fn label_keys() {
-        let label = |structural| cmd(Command::Label { structural });
-        assert_eq!(last("s"), label(false));
-        assert_eq!(last("S"), label(true));
-        assert_eq!(last_v("s"), label(false));
-        assert_eq!(last_v("S"), label(true));
-        assert_eq!(last("3s"), label(false));
-        // After `i`/`a`, `s` still names the sentence object.
+    fn objects_after_i_and_a() {
+        // After `i`/`a`, `s` names the sentence object.
         assert_eq!(
             last_v("is"),
             cmd(Command::SelectObject(TextObject::Sentence {
@@ -1369,7 +1654,12 @@ mod tests {
     fn pending_kind_names_the_prefix() {
         let kind = |s: &str, visual: bool| {
             let mut p = VimParser::default();
-            feed_str(&mut p, s, visual);
+            let mode = if visual {
+                KeyMode::Visual
+            } else {
+                KeyMode::Cursor
+            };
+            feed_str(&mut p, s, mode);
             p.pending_kind()
         };
         for (s, k) in [
@@ -1405,8 +1695,8 @@ mod tests {
             assert_eq!(kind(s, false), None, "{s}");
         }
         let mut p = VimParser::default();
-        feed_str(&mut p, "2y", false);
-        p.feed(esc(), false);
+        feed_str(&mut p, "2y", KeyMode::Cursor);
+        p.feed(esc(), KeyMode::Cursor);
         assert_eq!(p.pending_kind(), None);
     }
 

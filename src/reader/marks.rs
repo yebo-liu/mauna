@@ -13,9 +13,19 @@ pub struct Marks {
 
 impl Marks {
     pub fn set(&mut self, mark: char, at: TextPos) {
-        if mark.is_ascii_lowercase() {
+        if mark.is_ascii_lowercase() || mark.is_ascii_digit() {
             self.map.insert(mark, at);
         }
+    }
+
+    /// `dm{x}`: forget a mark.
+    pub fn remove(&mut self, mark: char) {
+        self.map.remove(&mark);
+    }
+
+    /// `dM`: forget every mark.
+    pub fn clear(&mut self) {
+        self.map.clear();
     }
 
     /// `'` and `` ` `` name the position before the last jump.
