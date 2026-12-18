@@ -5,6 +5,24 @@ use std::path::PathBuf;
 
 use crate::keymap::{Action, KeyBinding, Keymap, KeymapPreset};
 
+/// mauna's folder in `config_dir`. mauna was called doxx: the first time,
+/// doxx's folder (settings, saved reading positions) is copied across.
+pub fn app_dir(config_dir: &std::path::Path) -> PathBuf {
+    let dir = config_dir.join("mauna");
+    let old = config_dir.join("doxx");
+    if !dir.exists() && old.is_dir() && std::fs::create_dir_all(&dir).is_ok() {
+        if let Ok(entries) = std::fs::read_dir(&old) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() {
+                    let _ = std::fs::copy(&path, dir.join(entry.file_name()));
+                }
+            }
+        }
+    }
+    dir
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Config {
     #[serde(default)]
@@ -148,7 +166,7 @@ impl Config {
 
     pub fn config_file_path() -> Result<PathBuf> {
         let dir = dirs::config_dir().context("Failed to determine config directory")?;
-        Ok(dir.join("doxx").join("config.toml"))
+        Ok(app_dir(&dir).join("config.toml"))
     }
 
     /// Build a Keymap from this config (preset + custom overrides).
@@ -176,8 +194,8 @@ impl Config {
                 (Ok(key), Ok(action)) => {
                     out.insert(key, action);
                 }
-                (Err(e), _) => eprintln!("doxx config: invalid key {:?}: {e}", key_str),
-                (_, Err(e)) => eprintln!("doxx config: invalid action {:?}: {e}", action_str),
+                (Err(e), _) => eprintln!("mauna config: invalid key {:?}: {e}", key_str),
+                (_, Err(e)) => eprintln!("mauna config: invalid action {:?}: {e}", action_str),
             }
         }
         out
@@ -210,6 +228,22 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn doxx_settings_move_to_mauna_once() {
+        let base = std::env::temp_dir().join(format!("mauna-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("doxx")).unwrap();
+        std::fs::write(base.join("doxx").join("config.toml"), "[display]\n").unwrap();
+        let dir = super::app_dir(&base);
+        assert_eq!(dir, base.join("mauna"));
+        assert!(dir.join("config.toml").exists());
+        // Later changes to the old folder are left alone.
+        std::fs::write(base.join("doxx").join("state.json"), "{}").unwrap();
+        super::app_dir(&base);
+        assert!(!dir.join("state.json").exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
     use super::*;
     use crate::keymap::KeyBinding;
 

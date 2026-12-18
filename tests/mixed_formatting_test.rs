@@ -3,13 +3,13 @@ use std::process::Command;
 #[test]
 fn test_color_document_parsing() {
     let output = Command::new("cargo")
-        .args(["run", "--bin", "doxx", "tests/fixtures/colors.docx"])
+        .args(["run", "--bin", "mauna", "tests/fixtures/colors.docx"])
         .output()
-        .expect("Failed to execute doxx");
+        .expect("Failed to execute mauna");
 
     assert!(
         output.status.success(),
-        "doxx should successfully parse colors document: {}",
+        "mauna should successfully parse colors document: {}",
         String::from_utf8_lossy(&output.stderr)
     );
 
@@ -23,17 +23,17 @@ fn test_mixed_formatting_export_text() {
         .args([
             "run",
             "--bin",
-            "doxx",
+            "mauna",
             "tests/fixtures/comprehensive.docx",
             "--export",
             "text",
         ])
         .output()
-        .expect("Failed to execute doxx");
+        .expect("Failed to execute mauna");
 
     assert!(
         output.status.success(),
-        "doxx should successfully export comprehensive doc to text"
+        "mauna should successfully export comprehensive doc to text"
     );
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -49,17 +49,17 @@ fn test_mixed_formatting_export_markdown() {
         .args([
             "run",
             "--bin",
-            "doxx",
+            "mauna",
             "tests/fixtures/comprehensive.docx",
             "--export",
             "markdown",
         ])
         .output()
-        .expect("Failed to execute doxx");
+        .expect("Failed to execute mauna");
 
     assert!(
         output.status.success(),
-        "doxx should successfully export comprehensive doc to markdown"
+        "mauna should successfully export comprehensive doc to markdown"
     );
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -75,17 +75,17 @@ fn test_mixed_formatting_export_json() {
         .args([
             "run",
             "--bin",
-            "doxx",
+            "mauna",
             "tests/fixtures/comprehensive.docx",
             "--export",
             "json",
         ])
         .output()
-        .expect("Failed to execute doxx");
+        .expect("Failed to execute mauna");
 
     assert!(
         output.status.success(),
-        "doxx should successfully export comprehensive doc to JSON"
+        "mauna should successfully export comprehensive doc to JSON"
     );
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -108,13 +108,13 @@ fn test_mixed_formatting_document_structure() {
 
     for file_path in &test_files {
         let output = Command::new("cargo")
-            .args(["run", "--bin", "doxx", file_path])
+            .args(["run", "--bin", "mauna", file_path])
             .output()
-            .expect("Failed to execute doxx");
+            .expect("Failed to execute mauna");
 
         assert!(
             output.status.success(),
-            "doxx should successfully parse {}: {}",
+            "mauna should successfully parse {}: {}",
             file_path,
             String::from_utf8_lossy(&output.stderr)
         );

@@ -9,12 +9,12 @@ use docx_rs::{
     Comment, Delete, Docx, FieldCharType, Footnote, Hyperlink, HyperlinkType, Insert, InstrText,
     Paragraph, Run, Table, TableCell, TableRow,
 };
-use doxx::document::view::{view, with_notes, ViewMode};
-use doxx::document::{
+use mauna::document::view::{view, with_notes, ViewMode};
+use mauna::document::{
     load_document, CitationSource, Document, DocumentElement, DocumentMetadata, FormattedRun,
     ImageOptions, Note, NoteKind, RevisionKind, RunMeta, TextFormatting,
 };
-use doxx::export::{format_as_markdown, format_as_text};
+use mauna::export::{format_as_markdown, format_as_text};
 
 /// A .docx written to the temp directory, removed when dropped.
 struct TempDocx(PathBuf);
@@ -25,7 +25,7 @@ impl TempDocx {
         // gets its own name.
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let path = std::env::temp_dir().join(format!(
-            "doxx-word-content-{}-{}-{name}.docx",
+            "mauna-word-content-{}-{}-{name}.docx",
             std::process::id(),
             COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
@@ -379,7 +379,7 @@ fn table_cells_hold_final_text() {
 
 #[test]
 fn table_cells_keep_note_references_for_the_layout() {
-    use doxx::layout::{AnchorKind, DocLayout, LayoutOptions};
+    use mauna::layout::{AnchorKind, DocLayout, LayoutOptions};
     let noted = Paragraph::new()
         .add_run(Run::new().add_text("Kwagunt Formation"))
         .add_run(

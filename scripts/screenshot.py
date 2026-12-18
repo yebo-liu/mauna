@@ -10,7 +10,7 @@ Each STEP is a space-separated list of keys, sent one by one with --delay
 between them. A key is a name from KEYS below (ESC ENTER SPACE TAB S-TAB BS
 UP PGDN F1 C-n M-x ...), SLEEP:1.5 to pause, or literal text typed as is.
 --home sets HOME, so the app reads e.g. $HOME/Library/Application Support/
-doxx/config.toml (macOS) or $HOME/.config/doxx/config.toml (Linux) and keeps
+mauna/config.toml (macOS) or $HOME/.config/mauna/config.toml (Linux) and keeps
 its saved state out of the real one. --dump prints the screen as text.
 """
 import argparse, fcntl, os, pty, select, shlex, signal, struct, sys, termios, time  # noqa: E401

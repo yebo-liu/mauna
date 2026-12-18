@@ -2,7 +2,7 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
-use doxx::{ColorDepth, ExportFormat};
+use mauna::{ColorDepth, ExportFormat};
 
 use document::view::{view, with_notes, ViewMode};
 
@@ -25,7 +25,7 @@ mod zotero;
 
 #[derive(Parser)]
 #[command(
-    name = "doxx",
+    name = "mauna",
     version,
     about = "Terminal document viewer for .docx files",
     long_about = "Beautiful .docx viewing in your terminal"
@@ -185,7 +185,7 @@ async fn main() -> Result<()> {
     .await??;
     if cli.export.is_some() {
         if let Some(note) = document::convert::notice(&file_path) {
-            eprintln!("doxx: {note}");
+            eprintln!("mauna: {note}");
         }
     }
 

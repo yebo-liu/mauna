@@ -135,13 +135,13 @@ impl StateManager {
     /// Get the platform-specific state file path
     ///
     /// Returns:
-    /// - macOS: ~/Library/Application Support/doxx/state.json
-    /// - Linux: ~/.config/doxx/state.json
-    /// - Windows: %APPDATA%\doxx\state.json
+    /// - macOS: ~/Library/Application Support/mauna/state.json
+    /// - Linux: ~/.config/mauna/state.json
+    /// - Windows: %APPDATA%\mauna\state.json
     fn state_file_path() -> Result<PathBuf> {
         let config_dir = dirs::config_dir().context("Failed to determine config directory")?;
 
-        Ok(config_dir.join("doxx").join("state.json"))
+        Ok(crate::config::app_dir(&config_dir).join("state.json"))
     }
 }
 
@@ -236,6 +236,6 @@ mod tests {
         let path = StateManager::state_file_path();
         assert!(path.is_ok());
         let path = path.unwrap();
-        assert!(path.ends_with("doxx/state.json") || path.ends_with("doxx\\state.json"));
+        assert!(path.ends_with("mauna/state.json") || path.ends_with("mauna\\state.json"));
     }
 }

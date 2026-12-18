@@ -1,4 +1,4 @@
-use doxx::document::{FormattedRun, TextFormatting};
+use mauna::document::{FormattedRun, TextFormatting};
 
 #[cfg(test)]
 mod strikethrough_tests {
@@ -181,15 +181,15 @@ mod integration_tests {
         // This test ensures the application can start and shows help without panicking
         // when strikethrough formatting is included in the codebase
         let output = Command::new("cargo")
-            .args(["run", "--bin", "doxx", "--", "--help"])
+            .args(["run", "--bin", "mauna", "--", "--help"])
             .output()
-            .expect("Failed to execute doxx");
+            .expect("Failed to execute mauna");
 
         assert!(
             output.status.success(),
-            "doxx should show help successfully with strikethrough support"
+            "mauna should show help successfully with strikethrough support"
         );
         let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(stdout.contains("doxx"), "Should contain program name");
+        assert!(stdout.contains("mauna"), "Should contain program name");
     }
 }

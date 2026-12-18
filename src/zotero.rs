@@ -315,7 +315,7 @@ fn request(method: &str, path: &str, body: Option<&str>) -> Result<(u16, String)
     stream
         .read_to_end(&mut raw)
         .map_err(|_| "Zotero did not answer in time".to_string())?;
-    parse_response(&raw).ok_or_else(|| "Zotero sent an answer doxx cannot read".to_string())
+    parse_response(&raw).ok_or_else(|| "Zotero sent an answer mauna cannot read".to_string())
 }
 
 /// Status and body of an HTTP response (a chunked body is joined).

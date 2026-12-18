@@ -1,5 +1,5 @@
 {
-  description = "doxx - Expose the contents of .docx files without leaving your terminal";
+  description = "mauna - a quiet reader for Word documents in the terminal";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -24,8 +24,8 @@
         };
 
         # Define the package
-        doxx = pkgs.rustPlatform.buildRustPackage rec {
-          pname = "doxx";
+        mauna = pkgs.rustPlatform.buildRustPackage rec {
+          pname = "mauna";
           version = "0.1.2";
 
           src = ./.;
@@ -42,7 +42,7 @@
 
           meta = with pkgs.lib; {
             description = "Expose the contents of .docx files without leaving your terminal. Fast, safe, and smart — no Office required!";
-            homepage = "https://github.com/bgreenwell/doxx";
+            homepage = "https://github.com/yebo-liu/mauna";
             license = licenses.mit;
             maintainers = [ ]; 
             platforms = platforms.all;
@@ -52,8 +52,8 @@
       in
       {
         # Default package
-        packages.default = doxx;
-        packages.doxx = doxx;
+        packages.default = mauna;
+        packages.mauna = mauna;
 
         # Development shell
         devShells.default = pkgs.mkShell {
@@ -87,7 +87,7 @@
           
           # Development shell hook
           shellHook = ''
-            echo "❄️ Welcome to the doxx Nix development environment!"
+            echo "❄️ Welcome to the mauna Nix development environment!"
             echo ""
             echo "📋 Dependencies loaded:"
             echo "  - Rust ${rustToolchain.version} with clippy, rustfmt, rust-src"
@@ -98,7 +98,7 @@
             echo ""
             echo "❄️ Nix commands:"
             echo "  nix build                - Build the project"
-            echo "  nix run                  - Run doxx"
+            echo "  nix run                  - Run mauna"
             echo "  nix run . -- --help      - Run with help flag"
             echo "  nix develop              - Enter this dev shell"
             echo "  nix flake check          - Run all checks (fmt, clippy, build)"
@@ -115,7 +115,7 @@
             echo "  cargo clippy             - Run linter"
             echo "  cargo fmt                - Format code"
             echo ""
-            echo "💡 Pro tip: 'nix run github:bgreenwell/doxx -- file.docx' to run from anywhere!"
+            echo "💡 Pro tip: 'nix run github:yebo-liu/mauna -- file.docx' to run from anywhere!"
             echo ""
           '';
         };
@@ -123,12 +123,12 @@
         # Apps for easy running
         apps.default = {
           type = "app";
-          program = "${doxx}/bin/doxx";
+          program = "${mauna}/bin/mauna";
         };
 
         # Checks
         checks = {
-          build = doxx;
+          build = mauna;
           
           # Add format check
           fmt-check = pkgs.runCommand "fmt-check" {

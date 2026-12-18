@@ -1,12 +1,12 @@
-# Contributing to doxx
+# Contributing to mauna
 
-Thanks for your interest in improving doxx! This document covers the practical steps for submitting a change. For deeper technical context (project structure, key dependencies, known issues), see [AGENTS.md](AGENTS.md) — it's written for AI coding agents but is equally useful for human contributors.
+Thanks for your interest in improving mauna! This document covers the practical steps for submitting a change. For deeper technical context (project structure, key dependencies, known issues), see [AGENTS.md](AGENTS.md) — it's written for AI coding agents but is equally useful for human contributors.
 
 ## Getting started
 
 ```bash
-git clone https://github.com/bgreenwell/doxx.git
-cd doxx
+git clone https://github.com/yebo-liu/mauna.git
+cd mauna
 cargo build --release
 cargo test
 cargo run -- tests/fixtures/minimal.docx
@@ -16,7 +16,7 @@ cargo run -- tests/fixtures/minimal.docx
 
 ## Before you open a PR
 
-1. **Check for an existing issue.** If you're fixing a bug or adding a feature, search [open issues](https://github.com/bgreenwell/doxx/issues) first — either to link your PR to it, or to confirm the change is wanted before you invest time.
+1. **Check for an existing issue.** If you're fixing a bug or adding a feature, search [open issues](https://github.com/yebo-liu/mauna/issues) first — either to link your PR to it, or to confirm the change is wanted before you invest time.
 2. **Keep changes focused.** One logical change per PR. Unrelated formatting/cleanup changes make review harder — split them out.
 3. **Add tests.** New parsing logic, especially in `src/document/parsing/`, should have unit tests. Bug fixes should include a regression test where practical.
 4. **Update `CHANGELOG.md`** for any user-facing change, under `## [Unreleased]`. Follow [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) format — one line per entry, no sub-bullets, standard sections only (Added/Changed/Deprecated/Removed/Fixed/Security). Internal refactors with no user-visible effect don't need an entry; the commit message covers those.
@@ -57,7 +57,7 @@ Fixtures live in `tests/fixtures/`; see `tests/fixtures/README.md` for what each
 
 ## Reporting bugs / requesting features
 
-Use the [issue templates](https://github.com/bgreenwell/doxx/issues/new/choose) — they ask for the details (doxx version, OS, sample document if applicable) that make bugs actually reproducible. For security vulnerabilities, see [SECURITY.md](SECURITY.md) instead of filing a public issue.
+Use the [issue templates](https://github.com/yebo-liu/mauna/issues/new/choose) — they ask for the details (mauna version, OS, sample document if applicable) that make bugs actually reproducible. For security vulnerabilities, see [SECURITY.md](SECURITY.md) instead of filing a public issue.
 
 ## License
 

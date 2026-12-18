@@ -1,4 +1,4 @@
-# Rust formatting configuration for doxx
+# Rust formatting configuration for mauna
 # Using only stable features for compatibility
 
 edition = "2021"

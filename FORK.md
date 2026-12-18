@@ -1,18 +1,16 @@
-# yebo-liu/doxx: personal fork of bgreenwell/doxx
+# mauna and doxx
 
-This fork carries changes that upstream doesn't have yet. The installed
-`doxx` (`~/.cargo/bin/doxx`, ahead of Homebrew's on PATH) is built from the
-`yebo` branch.
+mauna began as a fork of [bgreenwell/doxx](https://github.com/bgreenwell/doxx)
+and was renamed on 2026-12-18, once it had become its own reader. The history of
+doxx is kept in full in this repository; `upstream` still points at doxx in a
+working clone, to pick up its fixes.
 
-## Branches
+## Branches and remotes
 
-- `yebo`: upstream's `devel` plus our commits, kept as a short stack on top.
-  This is the fork's default branch.
-- `devel`, `main`: untouched mirrors of upstream.
+- `main`: mauna. Releases are tags `vX.Y.Z` on it.
+- Remotes: `origin` = github.com/yebo-liu/mauna, `upstream` = github.com/bgreenwell/doxx.
 
-Remotes: `origin` = github.com/yebo-liu/doxx, `upstream` = github.com/bgreenwell/doxx.
-
-## Our changes
+## What mauna changed from doxx
 
 | Commit | Change | Config |
 |---|---|---|
@@ -34,25 +32,22 @@ Remotes: `origin` = github.com/yebo-liu/doxx, `upstream` = github.com/bgreenwell
 | Reading core | Vim reader: screen-line layout with a cursor, motions, counts, search, marks, jumps, visual yank, smooth paging, cropped figures, saved position. `vim` is the default preset | `scrolloff = 5`, `smooth_scroll = true`, `restore_position = true` |
 | Outline navigation | `j`/`k`, `d`/`u`, `gg`/`G` move the outline selection (upstream scrolled the hidden page, so only the mouse worked); opens at the current section; `o` again closes it | none |
 
-Config file: `~/Library/Application Support/doxx/config.toml`.
+Config file: `~/Library/Application Support/mauna/config.toml` (doxx's is copied across on first run).
 
-## Sync with upstream
+## Taking a fix from doxx
 
 ```sh
 git fetch upstream
-git rebase upstream/devel        # on branch yebo; fix conflicts, then
-cargo test && cargo install --path . --locked --force
-git push --force-with-lease origin yebo
+git cherry-pick <commit>          # on main; fix conflicts, then
+./scripts/check.sh
 ```
-
-Drop a commit from the stack once upstream ships the same fix.
 
 ## Build and install
 
 ```sh
 cargo build --release
 cargo test
-cargo install --path . --locked --force   # puts it in ~/.cargo/bin/doxx
+cargo install --path . --locked --force   # puts it in ~/.cargo/bin/mauna
 ```
 
 `target/` is marked Dropbox-ignored (`xattr -w com.dropbox.ignored 1 target`);
@@ -64,7 +59,7 @@ Drive it in a pseudo-terminal with pyte (`uv run --with pyte`). Set `HOME` to a
 scratch folder so the saved reading position doesn't leak between runs, and wait
 for the first frame before sending keys: keys typed while the document loads or
 while the image query runs are lost. For kitty image
-detection the harness must answer the queries doxx sends: `_Gi=31...a=q` with
+detection the harness must answer the queries mauna sends: `_Gi=31...a=q` with
 `\e_Gi=31;OK\e\\`, `\e[16t` with a cell size such as `\e[6;20;10t`, `\e[c`,
 `\e[6n` and `\e[5n` (with `\e[0n`). Without the `5n` reply, detection falls back
 to half-block images.

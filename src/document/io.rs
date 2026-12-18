@@ -22,7 +22,7 @@ pub(crate) fn validate_docx_file(file_path: &Path) -> Result<()> {
     ) {
         bail!(
             "Invalid file format. Expected a Word document (.docx or .doc), got .{}\n\
-            Note: doxx reads Word documents only (not .xlsx, .zip, etc.)",
+            Note: mauna reads Word documents only (not .xlsx, .zip, etc.)",
             extension
         );
     }
@@ -36,7 +36,7 @@ pub(crate) fn validate_docx_file(file_path: &Path) -> Result<()> {
         if archive.by_name("xl/workbook.xml").is_ok() {
             bail!(
                 "This appears to be an Excel file (.xlsx).\n\
-                doxx only supports Word documents (.docx)."
+                mauna only supports Word documents (.docx)."
             );
         }
 

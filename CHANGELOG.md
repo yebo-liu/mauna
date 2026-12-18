@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
+doxx is now **mauna** (मौन), with its own repository, releases and Homebrew tap. The command is `mauna`; settings and saved reading positions are copied from doxx's folder on first run, and `DOXX_OPENER` / `DOXX_SOFFICE` still work beside `MAUNA_OPENER` / `MAUNA_SOFFICE`. Everything below came after doxx 0.1.4.
+
 ### Fixed
 - Documents with equations no longer lose or repeat paragraphs: equations were matched to paragraphs by counting them, which headings, tables and equation-only paragraphs threw off, so a paragraph could be replaced by another (with its comments, citations and formatting). Equations are now read where they stand, inline in their sentence or on their own line, and inside table cells too
 - Comments on headings show in the sidebar and with `]a`
@@ -15,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Word 97-2003 `.doc` files open too: they are converted to `.docx` with LibreOffice when installed, else with macOS's `textutil` (text only); a `.docx` renamed `.doc` is read directly
 - Vim-style reading: a cursor with word, sentence, paragraph and heading motions, counts, `f`/`t` finds, marks, a jump list, visual selection and yank to the clipboard (OSC 52 over SSH)
 - Search with `/` and `?` highlights matches as you type, keeps a history, and `*`/`#` search for the word under the cursor
-- doxx reopens each document where you left it, with its marks and search history (`[display] restore_position`)
+- mauna reopens each document where you left it, with its marks and search history (`[display] restore_position`)
 - `[display] scrolloff` and `[display] smooth_scroll` options; page moves are animated
 - Figures scroll smoothly: one cut by the window edge shows its visible part instead of jumping
 - Mouse: click places the cursor, drag selects
@@ -33,14 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gd` jumps from a citation to its reference-list entry and from a note number to the note; `gr` lists every place the work under the cursor is cited, from a citation or a reference-list entry; `gz` shows the cited work in your local Zotero library (EndNote citations are matched by DOI and title)
 - Citations typed as text, `(Smith et al., 2020)` or `Smith et al. (2020)`, are linked to the document's reference list, so `]r`, `Enter`, `gd`, `gz` and the sidebar work on manuscripts without reference-manager fields; works missing from the list are marked as such
 - `?` opens the key cheat sheet (as `F1` does), which scrolls with `j`/`k` when the screen is short
-- The `vim` preset reads with the keys of Zotero Vim Plus, so one set of keys works in Zotero's PDF reader and in doxx: no cursor while reading (`j`/`k` scroll, `h`/`l` turn Word's pages, `p. 8/38` in the status bar); `]s` `]f` `]t` `]a` `]r` and `f` (labels on everything on screen) select an item that `Enter` opens and `y` copies; `c` shows a cursor with Vim's motions, `v` selects, `C`/`V` jump by label; marks take digits and `dm`/`dM` delete them; the `Space` menu follows the plugin (`Space /` keys, `e` outline, `f h` headings, `f g` captions, `m` marks, `r r` view, `r n` sidebar, `r t` theme, `y y` Better BibTeX citekey, `o` open in Word, `p` settings, `q` quit), with doxx's own groups on `Space z` and `Space u`
+- The `vim` preset reads with the keys of Zotero Vim Plus, so one set of keys works in Zotero's PDF reader and in mauna: no cursor while reading (`j`/`k` scroll, `h`/`l` turn Word's pages, `p. 8/38` in the status bar); `]s` `]f` `]t` `]a` `]r` and `f` (labels on everything on screen) select an item that `Enter` opens and `y` copies; `c` shows a cursor with Vim's motions, `v` selects, `C`/`V` jump by label; marks take digits and `dm`/`dM` delete them; the `Space` menu follows the plugin (`Space /` keys, `e` outline, `f h` headings, `f g` captions, `m` marks, `r r` view, `r n` sidebar, `r t` theme, `y y` Better BibTeX citekey, `o` open in Word, `p` settings, `q` quit), with doxx's own groups on `Space z` and `Space u`
 - Line numbers beside the text, as in vim: `:set number`, `:set relativenumber`, `Space u l` / `Space u L`, or `[display] number` / `relative_number`. They count screen lines, as `42G`, `:42` and `5j` do
 - The viewer starts in colour (`[display] color = false` or `NO_COLOR` turn it off) and works on light terminals: it asks the terminal for its background and chooses the status bar, selection, search-match and comment fills to suit (`[display] background`, `:set background=light`, `Space r t`)
 - Lists along the bottom of the screen for headings, figure and table captions, equations, citations, comments, notes, links, marks, jumps, citations missing from the reference list, and paragraphs matching a grep: type to filter, the document previews the selected entry, `Enter` goes there; `Esc` stops typing, and then a letter picks a row
 - Note numbers, citations and links inside table cells work with `]n`, `]r`, `Enter`, `gd` and the sidebar too
 - In a citation's details (`Enter`), `j`/`k` choose a work, `Enter` opens its DOI, `z` shows it in Zotero, `d` jumps to its entry, `y` copies the reference
 - `Enter` shows the selected item: a comment thread, who changed the text and when, the full references of a citation, a note, a link; `gx` opens a link or a cited work's DOI
-- README now documents the config file, `doxx config` subcommand, keymap presets, and custom key bindings ([#78](https://github.com/bgreenwell/doxx/issues/78))
+- README now documents the config file, `mauna config` subcommand, keymap presets, and custom key bindings ([#78](https://github.com/bgreenwell/doxx/issues/78))
 - The spacebar can now be bound in `config.toml` via a literal `" "` key or the `"space"` alias
 - Declared minimum supported Rust version (MSRV) of 1.88 in `Cargo.toml` ([#87](https://github.com/bgreenwell/doxx/issues/87))
 
@@ -60,6 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Custom key bindings for the spacebar were silently dropped due to whitespace trimming during config parsing
 - TUI text wrapping now breaks at word boundaries instead of splitting words mid-character, matching the ANSI export ([#83](https://github.com/bgreenwell/doxx/issues/83))
+
+## doxx
+
+The releases below are doxx's, by [@bgreenwell](https://github.com/bgreenwell).
 
 ## [0.1.4] - 2026-05-26
 

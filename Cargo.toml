@@ -1,22 +1,22 @@
 [package]
-name = "doxx"
-version = "0.1.4"
+name = "mauna"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.88"
-description = "Terminal document viewer for .docx files"
+description = "A quiet reader for Word documents in the terminal, with the keys of Vim and Zotero Vim Plus"
 license = "MIT"
-repository = "https://github.com/bgreenwell/doxx"
-homepage = "https://github.com/bgreenwell/doxx"
-documentation = "https://github.com/bgreenwell/doxx#readme"
+repository = "https://github.com/yebo-liu/mauna"
+homepage = "https://github.com/yebo-liu/mauna"
+documentation = "https://github.com/yebo-liu/mauna#readme"
 readme = "README.md"
-authors = ["Brandon Greenwell <greenwell.brandon@gmail.com>"]
-keywords = ["docx", "terminal", "document", "viewer", "tui"]
+authors = ["Yebo Liu", "Brandon Greenwell <greenwell.brandon@gmail.com>"]
+keywords = ["docx", "terminal", "reader", "vim", "zotero"]
 categories = ["command-line-utilities", "text-processing"]
-default-run = "doxx"
+default-run = "mauna"
 exclude = [
     "CLAUDE.md",
     "assets/",
-    "src/bin/generate_test_docs.rs",
+    "examples/",
     "tests/fixtures/README.md",
     ".DS_Store",
     "*.tmp",
@@ -26,7 +26,7 @@ exclude = [
 ]
 
 [lib]
-name = "doxx"
+name = "mauna"
 crate-type = ["rlib"]
 
 [dependencies]
@@ -80,13 +80,3 @@ pre-release-replacements = [
 ]
 pre-release-commit-message = "chore: release {{version}}"
 tag-message = "Release {{version}}"
-
-[package.metadata.aur]
-depends = []
-makedepends = ["cargo"]
-
-[package.metadata.wix]
-upgrade-guid = "9d14176b-1499-42ef-bc1a-c6570e19717a"
-path-guid = "12997dda-1476-4350-adba-af75a7270d8e"
-license = false
-eula = false

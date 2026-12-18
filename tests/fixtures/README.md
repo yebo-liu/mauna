@@ -1,6 +1,6 @@
 # Test Fixtures
 
-Five fixture files covering all doxx features. Three are generated (reproducible), two are kept as-is.
+Five fixture files covering all mauna features. Three are generated (reproducible), two are kept as-is.
 
 ## Fixture inventory
 
@@ -21,13 +21,13 @@ Five fixture files covering all doxx features. Three are generated (reproducible
 
 # Or run individually:
 pandoc tests/fixtures/comprehensive.md -o tests/fixtures/comprehensive.docx
-cargo run --bin generate_test_docs
+cargo run --example generate_test_docs
 ```
 
 ## Adding a new fixture
 
 1. **Text/structure focused** — add content to `comprehensive.md` and re-run pandoc.
-2. **Color/equation specific** — add a `generate_*_doc()` function to `src/bin/generate_test_docs.rs`.
+2. **Color/equation specific** — add a `generate_*_doc()` function to `examples/generate_test_docs.rs`.
 3. **Pre-built binary content** (e.g. real images) — commit the `.docx` directly and document it here.
 
 Keep files under 2MB. Update this README and add tests.

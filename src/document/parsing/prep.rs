@@ -1275,7 +1275,7 @@ mod tests {
             ),
             x = MATH_X
         );
-        let dir = std::env::temp_dir().join(format!("doxx-math-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("mauna-math-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("math.docx");
         std::fs::write(&path, package(&body, &[])).unwrap();

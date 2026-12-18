@@ -18,6 +18,6 @@ else
 fi
 
 # minimal.docx, colors.docx: generated via docx-rs
-cargo run --bin generate_test_docs
+cargo run --example generate_test_docs
 
 echo "Done."

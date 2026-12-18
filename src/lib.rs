@@ -1,4 +1,4 @@
-//! doxx: Terminal document viewer for .docx files
+//! mauna: Terminal document viewer for .docx files
 //!
 //! This library provides functionality for parsing Microsoft Word documents
 //! and displaying them in terminal environments with rich formatting support.

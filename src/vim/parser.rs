@@ -621,7 +621,7 @@ fn complete(prefix: Prefix, key: Key, mode: KeyMode) -> Option<Action> {
 }
 
 /// `Space` (then `group`) and `c`: a group, or a command. As in Zotero Vim
-/// Plus, with doxx's own groups (`z` Zotero, `u` toggles) on its free keys.
+/// Plus, with mauna's own groups (`z` Zotero, `u` toggles) on its free keys.
 fn leader(group: Option<char>, c: char) -> Option<Action> {
     use Action::{Command as Cmd, Prefix as Pre};
     use LeaderCmd as L;

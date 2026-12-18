@@ -199,7 +199,7 @@ impl TerminalImageRenderer {
                 }
 
                 // Create a temporary file for viuer (it needs a file path)
-                let temp_path = std::env::temp_dir().join("doxx_temp_image.png");
+                let temp_path = std::env::temp_dir().join("mauna_temp_image.png");
                 std::fs::write(&temp_path, image_data)?;
 
                 match viuer::print_from_file(&temp_path, &conf) {

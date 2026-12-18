@@ -1,4 +1,4 @@
-/// Unicode safety tests for doxx
+/// Unicode safety tests for mauna
 ///
 /// These tests reproduce the critical Issue #22: Unicode safety bug that causes
 /// runtime panics when searching documents with emojis and special characters.

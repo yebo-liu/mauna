@@ -8,7 +8,7 @@
 | `release.sh` | Bump version, validate, commit, tag, and push |
 | `regenerate-fixtures.sh` | Rebuild test fixtures via pandoc and `generate_test_docs` |
 | `make_demo_docx.py` | Write `assets/demo-manuscript.docx`, the invented manuscript in the README screenshots (standard library only) |
-| `screenshot.py` | Drive doxx in a pseudo-terminal and render the screen as a PNG (`uv run --with pyte --with pillow python3 scripts/screenshot.py --help`) |
+| `screenshot.py` | Drive mauna in a pseudo-terminal and render the screen as a PNG (`uv run --with pyte --with pillow python3 scripts/screenshot.py --help`) |
 
 ## Setup
 

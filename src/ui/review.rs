@@ -606,10 +606,12 @@ pub fn popup(doc: &Document, l: &DocLayout, anchors: &[Anchor]) -> Option<Popup>
     })
 }
 
-/// Start the system opener on `target` (`DOXX_OPENER` overrides it).
+/// Start the system opener on `target` (`MAUNA_OPENER`, or the older
+/// `DOXX_OPENER`, overrides it).
 pub fn open_external(target: &str) -> Result<(), String> {
     use std::process::{Command, Stdio};
-    let mut cmd = if let Ok(opener) = std::env::var("DOXX_OPENER") {
+    let opener = std::env::var("MAUNA_OPENER").or_else(|_| std::env::var("DOXX_OPENER"));
+    let mut cmd = if let Ok(opener) = opener {
         let mut c = Command::new(opener);
         c.arg(target);
         c

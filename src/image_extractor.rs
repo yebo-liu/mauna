@@ -232,11 +232,11 @@ impl ImageExtractor {
     }
 }
 
-/// This process's folder for extracted figures, so two doxx windows (or two
+/// This process's folder for extracted figures, so two mauna windows (or two
 /// documents that both contain image1.png) never overwrite each other's files.
 pub fn run_dir() -> PathBuf {
     std::env::temp_dir()
-        .join("doxx_images")
+        .join("mauna_images")
         .join(std::process::id().to_string())
 }
 

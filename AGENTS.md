@@ -1,8 +1,8 @@
-# doxx: AI Agent Development Guide
+# mauna: AI Agent Development Guide
 
 @../CLAUDE.md
 
-doxx is a terminal-based .docx viewer built with Rust. It provides rich text rendering, equation support (LaTeX), tables, search, navigation, and multiple export formats (Markdown, CSV, JSON, ANSI, text).
+mauna is a terminal-based .docx viewer built with Rust. It provides rich text rendering, equation support (LaTeX), tables, search, navigation, and multiple export formats (Markdown, CSV, JSON, ANSI, text).
 
 ## Quick Start
 
@@ -19,7 +19,7 @@ cargo run -- tests/fixtures/comprehensive.docx --export ansi
 src/
 ├── main.rs              # CLI entry point (clap)
 ├── lib.rs               # Library root
-├── config.rs            # Config file loading (~/.config/doxx/config.toml)
+├── config.rs            # Config file loading (~/.config/mauna/config.toml)
 ├── state.rs             # App state
 ├── ui.rs                # TUI (ratatui)
 ├── export.rs            # Export formats: markdown, JSON, CSV, text

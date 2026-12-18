@@ -1,25 +1,25 @@
-# doxx
+# mauna
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-%232196F3.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
 [![Rust](https://img.shields.io/badge/rust-1.88%2B-%23D34516.svg?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![Fork of bgreenwell/doxx](https://img.shields.io/badge/fork%20of-bgreenwell%2Fdoxx-%232B579A?style=for-the-badge)](https://github.com/bgreenwell/doxx)
+[![Release](https://img.shields.io/github/v/release/yebo-liu/mauna?style=for-the-badge)](https://github.com/yebo-liu/mauna/releases)
 
 > **For people who want to read Word documents in the terminal.**
 
-Vim and Zotero for `.docx`: folds, jumps, marks and a `Space` menu, with tracked changes, comments and citations that lead to your reference list and your Zotero library.
+*मौन (mauna): the silence of a sage.* A quiet reader for the terminal: the page scrolls, nothing else moves, and everything a manuscript holds is a key away. Tracked changes, comments and citations that lead to your reference list and your Zotero library, with the keys of Vim and [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus).
 
-This is a fork of [bgreenwell/doxx](https://github.com/bgreenwell/doxx), the terminal viewer for Word documents. Upstream doxx shows a document; this fork makes it a place to *read* one, the way you read code in Vim. It was built for reading and reviewing scientific manuscripts, but it works for any Word file.
+mauna was built for reading and reviewing scientific manuscripts, but it works for any Word file. It started as a fork of [bgreenwell/doxx](https://github.com/bgreenwell/doxx), the terminal viewer for Word documents, and has grown into its own reader.
 
 <div align="center">
-  <img src="assets/fork-review.png" alt="A manuscript in Markup view: tracked insertions and deletions, a highlighted comment, citations, and the review sidebar listing comments" width="860">
+  <img src="assets/review.png" alt="A manuscript in Markup view: tracked insertions and deletions, a highlighted comment, citations, and the review sidebar listing comments" width="860">
   <br><em>A manuscript in Markup view: tracked changes, citations and a commented citation, with the review sidebar (<code>R</code>) following the cursor</em>
 </div>
 
-## What this fork adds
+## What it does
 
 | | |
 |---|---|
-| **The keys of Zotero Vim Plus** | doxx reads with the keys of [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus), so one set of keys works in Zotero's PDF reader and in the terminal: `j` `k` scroll, `h` `l` turn Word's pages, `]s` `]f` `]t` `]a` go to the next heading, figure, table or comment, `f` labels everything on screen, and `Space` opens the same menu (`Space f h` headings, `Space f g` captions, `Space y y` citekey, `Space /` all keys). |
+| **The keys of Zotero Vim Plus** | mauna reads with the keys of [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus), so one set of keys works in Zotero's PDF reader and in the terminal: `j` `k` scroll, `h` `l` turn Word's pages, `]s` `]f` `]t` `]a` go to the next heading, figure, table or comment, `f` labels everything on screen, and `Space` opens the same menu (`Space f h` headings, `Space f g` captions, `Space y y` citekey, `Space /` all keys). |
 | **A reader, with a cursor when you want one** | No cursor while reading: `]a` and friends *select* a comment, citation or figure, and `Enter`, `y`, `gd`, `gz` act on it. `c` shows a cursor with Vim's motions, `v` selects text to copy, `C` and `V` jump there by label. Search, marks, a jump list (`Ctrl-o`), folds (`zc` `zM` `zR`), a `:` command line and a which-key panel; the place is remembered per document. |
 | **Lists you can type into** | Headings, captions, equations, citations, comments, notes, links, marks, jumps and grep results open in a list along the bottom of the screen. Typing filters and the document previews the entry; `Esc` stops typing, and then a letter picks a row; `Enter` goes there. |
 | **Figures, tables and equations as places** | `]f` `[f`, `]t` `[t`, `]e` `[e` move between them. In a manuscript whose figures sit in separate files, `]f` stops at the captions instead. |
@@ -28,7 +28,7 @@ This is a fork of [bgreenwell/doxx](https://github.com/bgreenwell/doxx), the ter
 | **Citations typed as text** | In a manuscript whose citation fields were flattened to text, `(Smith et al., 2020)` is still linked to its reference-list entry, and a work missing from the list is flagged (`Space z m` lists them all). |
 | **Manuscripts as they are** | Headings in custom styles based on Word's Heading styles, figure captions listed at the end, captions with or without a full stop, tables split across pages, and old `.doc` files. |
 
-Everything upstream doxx does still works: formatting, tables, equations as LaTeX, terminal images, colours, and export to Markdown, text, CSV, JSON and ANSI.
+It also keeps everything mauna did: formatting, tables, equations as LaTeX, terminal images, colours, and export to Markdown, text, CSV, JSON and ANSI.
 
 ## Screenshots
 
@@ -36,60 +36,66 @@ Everything upstream doxx does still works: formatting, tables, equations as LaTe
   <table>
     <tr>
       <td align="center" width="50%">
-        <img src="assets/fork-leader.png" alt="The Space menu listing commands and groups">
+        <img src="assets/leader.png" alt="The Space menu listing commands and groups">
         <br><em><code>Space</code>: the leader menu, with groups for lists, Zotero, review and toggles</em>
       </td>
       <td align="center" width="50%">
-        <img src="assets/fork-citation.png" alt="The K popup on a citation of two works, listing their full references">
+        <img src="assets/citation.png" alt="The K popup on a citation of two works, listing their full references">
         <br><em><code>K</code> on a citation: the full references; <code>z</code> shows the work in Zotero</em>
       </td>
     </tr>
     <tr>
       <td align="center" width="50%">
-        <img src="assets/fork-picker.png" alt="The citation list along the bottom of the screen, filtered by typing">
+        <img src="assets/picker.png" alt="The citation list along the bottom of the screen, filtered by typing">
         <br><em><code>Space f c</code>: every citation, filtered as you type</em>
       </td>
       <td align="center" width="50%">
-        <img src="assets/fork-grep.png" alt="Grep across the document with the matches highlighted">
+        <img src="assets/grep.png" alt="Grep across the document with the matches highlighted">
         <br><em><code>Space /</code>: grep the text; the document follows the selection</em>
       </td>
     </tr>
     <tr>
       <td align="center" width="50%">
-        <img src="assets/fork-figure.png" alt="A figure drawn in the terminal above its caption">
+        <img src="assets/figure.png" alt="A figure drawn in the terminal above its caption">
         <br><em><code>Space f g</code>, <code>]f</code>: figures, drawn in the terminal with <code>--images</code></em>
       </td>
       <td align="center" width="50%">
-        <img src="assets/fork-folds.png" alt="Sections folded to their headings, with line counts">
+        <img src="assets/folds.png" alt="Sections folded to their headings, with line counts">
         <br><em><code>zM</code>: fold every section to its heading</em>
       </td>
     </tr>
     <tr>
       <td align="center" colspan="2">
-        <img src="assets/fork-help.png" alt="The cheat sheet of every key" width="50%">
+        <img src="assets/help.png" alt="The cheat sheet of every key" width="50%">
         <br><em><code>?</code>: every key on one page</em>
       </td>
     </tr>
   </table>
 </div>
 
-The screenshots show [`assets/demo-manuscript.docx`](assets/demo-manuscript.docx), an invented manuscript made by [`scripts/make_demo_docx.py`](scripts/make_demo_docx.py). [`scripts/screenshot.py`](scripts/screenshot.py) drives doxx in a pseudo-terminal and renders the screen.
+The screenshots show [`assets/demo-manuscript.docx`](assets/demo-manuscript.docx), an invented manuscript made by [`scripts/make_demo_docx.py`](scripts/make_demo_docx.py). [`scripts/screenshot.py`](scripts/screenshot.py) drives mauna in a pseudo-terminal and renders the screen.
 
 ## Install
 
-This fork is not on crates.io or in package managers; those install upstream doxx, without the features above. Build it with Cargo (Rust 1.88 or later):
+**Homebrew** (macOS, Linux):
 
 ```bash
-cargo install --git https://github.com/yebo-liu/doxx --branch yebo --locked
+brew install yebo-liu/tap/mauna
 ```
 
-or from a clone:
+**Installer script** (macOS, Linux), or a ready-made binary from the [releases page](https://github.com/yebo-liu/mauna/releases):
 
 ```bash
-git clone -b yebo https://github.com/yebo-liu/doxx.git
-cd doxx
-cargo install --path . --locked
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/yebo-liu/mauna/releases/latest/download/mauna-installer.sh | sh
 ```
+
+**From source** with Cargo (Rust 1.88 or later):
+
+```bash
+cargo install --git https://github.com/yebo-liu/mauna --locked
+```
+
+Coming from doxx? mauna copies your doxx settings and saved reading positions across the first time it runs.
 
 On Linux you also need `libxcb` (clipboard). Optional extras:
 
@@ -99,7 +105,7 @@ On Linux you also need `libxcb` (clipboard). Optional extras:
 ## Quick start
 
 ```bash
-doxx manuscript.docx
+mauna manuscript.docx
 ```
 
 | Try | What happens |
@@ -118,7 +124,7 @@ doxx manuscript.docx
 
 ## Same keys as Zotero Vim Plus
 
-doxx's `vim` preset (the default) follows [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus), the plugin that gives Zotero's PDF reader Vim keys. Where the plugin has a key for a job, doxx uses it; what only doxx does (folds, the Zotero and review groups, toggles) sits on keys the plugin leaves free. Most keys take a count (`5j`, `3l`, `2]a`). `?` shows a cheat sheet.
+mauna's `vim` preset (the default) follows [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus), the plugin that gives Zotero's PDF reader Vim keys. Where the plugin has a key for a job, mauna uses it; what only mauna does (folds, the Zotero and review groups, toggles) sits on keys the plugin leaves free. Most keys take a count (`5j`, `3l`, `2]a`). `?` shows a cheat sheet.
 
 ### Reading (normal mode)
 
@@ -217,7 +223,7 @@ The lists (`Space f …`, `Space m`, `Space z m`, `gr`) open along the bottom of
 
 Documents with tracked changes open in Markup: insertions green and underlined, deletions red and struck through, commented text on a yellow background, citations cyan and links blue. The status bar shows the mode. Colour is on unless `NO_COLOR` is set or the config says `color = false`; `Space u c` or `:set color!` switches it.
 
-doxx asks the terminal whether its background is light or dark and picks the fills behind text (status bar, selected entries, search matches, comments) to suit. Set `background = "light"` or `"dark"` in the config, or `:set background=light` / `Space r t` in a session, if it guesses wrong.
+mauna asks the terminal whether its background is light or dark and picks the fills behind text (status bar, selected entries, search matches, comments) to suit. Set `background = "light"` or `"dark"` in the config, or `:set background=light` / `Space r t` in a session, if it guesses wrong.
 
 | Keys | Action |
 |------|--------|
@@ -249,19 +255,19 @@ Citations typed as text work too. When the document has a reference list under a
 
 ## Older `.doc` files
 
-Word 97-2003 `.doc` files are converted to `.docx` in a temporary folder, which is removed afterwards. doxx uses [LibreOffice](https://www.libreoffice.org) when it is installed, which keeps tables, pictures, comments, tracked changes and notes; set `DOXX_SOFFICE` if `soffice` is somewhere unusual. Without it, macOS's built-in `textutil` is used, which keeps only the text, headings, lists and formatting, and doxx says so. A `.docx` renamed `.doc` is read directly.
+Word 97-2003 `.doc` files are converted to `.docx` in a temporary folder, which is removed afterwards. mauna uses [LibreOffice](https://www.libreoffice.org) when it is installed, which keeps tables, pictures, comments, tracked changes and notes; set `MAUNA_SOFFICE` if `soffice` is somewhere unusual. Without it, macOS's built-in `textutil` is used, which keeps only the text, headings, lists and formatting, and mauna says so. A `.docx` renamed `.doc` is read directly.
 
 ## Configuration
 
-Nothing is required: doxx works out of the box with the `vim` preset. A config file switches presets, remaps keys and tunes the reader.
+Nothing is required: mauna works out of the box with the `vim` preset. A config file switches presets, remaps keys and tunes the reader.
 
 | Platform | Path |
 |----------|------|
-| macOS | `~/Library/Application Support/doxx/config.toml` |
-| Linux | `~/.config/doxx/config.toml` (or `$XDG_CONFIG_HOME/doxx/config.toml`) |
-| Windows | `%APPDATA%\doxx\config.toml` |
+| macOS | `~/Library/Application Support/mauna/config.toml` |
+| Linux | `~/.config/mauna/config.toml` (or `$XDG_CONFIG_HOME/mauna/config.toml`) |
+| Windows | `%APPDATA%\mauna\config.toml` |
 
-`doxx config init` writes a default file and prints its path.
+`mauna config init` writes a default file and prints its path.
 
 ```toml
 [keymap]
@@ -282,7 +288,7 @@ number = false          # line numbers beside the text (:set number, Space u l)
 relative_number = false # numbers counted from the cursor (:set relativenumber, Space u L)
 ```
 
-doxx remembers, per document, the cursor position, the marks `a`-`z`, closed folds, and recent searches and commands.
+mauna remembers, per document, the cursor position, the marks `a`-`z`, closed folds, and recent searches and commands.
 
 <details>
 <summary><b>Custom key bindings</b></summary>
@@ -300,14 +306,14 @@ Each entry maps a **key string** to an **action name**. A custom binding always 
 - Key strings: a character (`"n"`, `"/"`), a modifier combo (`"ctrl-d"`, `"shift-h"`), or a named key (`"enter"`, `"esc"`, `"backspace"`, `"tab"`, `"up"`, `"down"`, `"left"`, `"right"`, `"pageup"`, `"pagedown"`, `"home"`, `"end"`, `"f1"`, `"f2"`, `"space"`).
 - Actions: `scroll_up`, `scroll_down`, `page_up`, `page_down`, `half_page_up`, `half_page_down`, `goto_start`, `goto_end`, `toggle_outline`, `search`, `search_next`, `search_previous`, `toggle_search_state`, `toggle_help`, `copy`, `outline_select`, `escape`, `search_delete_char`, `search_submit`.
 
-A key or action that can't be parsed is skipped with a warning on stderr (`doxx file.docx 2>/tmp/doxx-config-errors.log` to see it). `doxx config set keymap.preset vim` and `doxx config get keymap.preset` manage the preset from the shell.
+A key or action that can't be parsed is skipped with a warning on stderr (`mauna file.docx 2>/tmp/mauna-config-errors.log` to see it). `mauna config set keymap.preset vim` and `mauna config get keymap.preset` manage the preset from the shell.
 
 </details>
 
 <details>
 <summary><b>The <code>default</code> and <code>less</code> presets</b></summary>
 
-For single-key reading without a cursor, run `doxx config set keymap.preset default` (or `less`).
+For single-key reading without a cursor, run `mauna config set keymap.preset default` (or `less`).
 
 | Key | `default` | `less` changes |
 |-----|-----------|----------------|
@@ -328,7 +334,7 @@ For single-key reading without a cursor, run `doxx config set keymap.preset defa
 ## Command-line options
 
 ```bash
-doxx [OPTIONS] <FILE>
+mauna [OPTIONS] <FILE>
 ```
 
 | Option | Description |
@@ -347,10 +353,10 @@ doxx [OPTIONS] <FILE>
 | `--debug-terminal` | Print the terminal's image support and exit |
 
 ```bash
-doxx report.docx --export markdown > report.md      # Markdown
-doxx data.docx --export csv > tables.csv            # every table, as CSV
-doxx paper.docx --export json | jq '.citations'     # citations, comments, changes and notes, as data
-doxx paper.docx --export ansi | less -R             # coloured text in a pager
+mauna report.docx --export markdown > report.md      # Markdown
+mauna data.docx --export csv > tables.csv            # every table, as CSV
+mauna paper.docx --export json | jq '.citations'     # citations, comments, changes and notes, as data
+mauna paper.docx --export ansi | less -R             # coloured text in a pager
 ```
 
 ## Known limitations
@@ -369,10 +375,10 @@ cargo test
 cargo run -- tests/fixtures/comprehensive.docx
 ```
 
-[`FORK.md`](FORK.md) lists this fork's changes against upstream and how it is kept in step.
+[`FORK.md`](FORK.md) lists what mauna changed from mauna.
 
 ## Credits
 
-doxx was created by [@bgreenwell](https://github.com/bgreenwell) ([bgreenwell/doxx](https://github.com/bgreenwell/doxx)), inspired by Charm's [Glow](https://github.com/charmbracelet/glow). This fork builds on it with [ratatui](https://ratatui.rs), [docx-rs](https://crates.io/crates/docx-rs) and [ratatui-image](https://crates.io/crates/ratatui-image), and takes its keys from [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus) and [Vim](https://www.vim.org).
+mauna grew out of [doxx](https://github.com/bgreenwell/doxx), created by [@bgreenwell](https://github.com/bgreenwell) and inspired by Charm's [Glow](https://github.com/charmbracelet/glow); thank you. mauna builds on it with [ratatui](https://ratatui.rs), [docx-rs](https://crates.io/crates/docx-rs) and [ratatui-image](https://crates.io/crates/ratatui-image), and takes its keys from [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus) and [Vim](https://www.vim.org).
 
 MIT License; see [LICENSE](LICENSE).

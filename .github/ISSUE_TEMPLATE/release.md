@@ -33,10 +33,10 @@ assignees: ''
 All publishing is automated. Verify these workflows complete successfully:
 
 ### Core Release (`.github/workflows/release.yml`)
-- [ ] GitHub Release created at https://github.com/bgreenwell/doxx/releases/tag/vX.Y.Z
+- [ ] GitHub Release created at https://github.com/yebo-liu/mauna/releases/tag/vX.Y.Z
 - [ ] All artifacts present (binaries, tarballs, installers, checksums)
-- [ ] Homebrew formula published to [homebrew-doxx](https://github.com/bgreenwell/homebrew-doxx)
-- [ ] Published to [crates.io](https://crates.io/crates/doxx)
+- [ ] Homebrew formula published to [homebrew-mauna](https://github.com/bgreenwell/homebrew-mauna)
+- [ ] Published to [crates.io](https://crates.io/crates/mauna)
 
 ### Distribution Workflows
 - [ ] Scoop manifest published — `.github/workflows/publish-scoop.yml`
