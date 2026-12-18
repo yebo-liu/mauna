@@ -162,7 +162,11 @@ const LEADER_YANK: &[Hint] = &[
     h("d", "Whole document"),
 ];
 
-const LEADER_WINDOW: &[Hint] = &[h("h", "Text"), h("l", "Sidebar"), h("w", "Other window")];
+const LEADER_WINDOW: &[Hint] = &[
+    h("h", "Left: outline"),
+    h("l", "Right: review sidebar"),
+    h("w", "Other window"),
+];
 
 const LEADER_ZOTERO: &[Hint] = &[
     h("z", "Show cited work in Zotero"),
@@ -187,8 +191,8 @@ const LEADER_UI: &[Hint] = &[
 
 const WINDOW: &[Hint] = &[
     h("w", "Other window"),
-    h("h", "Text"),
-    h("l", "Sidebar"),
+    h("h", "Left: outline"),
+    h("l", "Right: review sidebar"),
     h("p", "Previous window"),
     h("c", "Close sidebar"),
     h("q", "Close sidebar"),

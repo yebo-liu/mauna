@@ -968,27 +968,36 @@ impl App {
             .collect()
     }
 
+    /// From the text: to the outline on its left, the review sidebar on its
+    /// right, or whichever is open.
     fn window(&mut self, w: WindowCmd) {
-        if w == WindowCmd::Close {
-            self.tab.sidebar = None;
-            return;
+        let outline = self.tab.outline_bar.is_some();
+        let to_outline = match w {
+            WindowCmd::Close => {
+                // The review sidebar first, as it was opened for a moment.
+                if self.tab.sidebar.take().is_none() {
+                    self.tab.outline_bar = None;
+                }
+                return;
+            }
+            WindowCmd::Left => {
+                if !outline {
+                    return;
+                }
+                true
+            }
+            WindowCmd::Right => false,
+            WindowCmd::Next | WindowCmd::Previous => self.tab.sidebar.is_none() && outline,
+        };
+        if to_outline {
+            return self.focus_outline();
         }
         let Some(s) = &mut self.tab.sidebar else {
-            if w != WindowCmd::Left {
-                self.message = Some("No sidebar (R opens it)".into());
-            }
+            self.message = Some("No sidebar (R opens it, o the outline)".into());
             return;
         };
-        let focus = match w {
-            WindowCmd::Next | WindowCmd::Previous => !s.focused,
-            WindowCmd::Left => false,
-            WindowCmd::Right => true,
-            WindowCmd::Close => unreachable!("handled above"),
-        };
-        if focus && !s.focused {
-            s.selected = s.state.selected().unwrap_or(0);
-        }
-        s.focused = focus;
+        s.selected = s.state.selected().unwrap_or(0);
+        s.focused = true;
     }
 
     /// A key for the popup; it always takes the key.

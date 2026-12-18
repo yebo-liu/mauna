@@ -39,7 +39,7 @@ struct Cli {
     #[arg(value_name = "FILE")]
     files: Vec<PathBuf>,
 
-    /// Start with outline view
+    /// Start with the outline open
     #[arg(short, long)]
     outline: bool,
 

@@ -9,7 +9,7 @@ use anyhow::Result;
 
 use super::figures::{self, Figures};
 use super::tab::{self, DocTab, Stamp};
-use super::{App, Startup, View};
+use super::{App, Startup};
 use crate::document::{self, Document, ImageOptions};
 use crate::reader::Mode;
 
@@ -146,7 +146,6 @@ impl App {
         self.tab.popup.is_some()
             || self.panel.is_some()
             || self.show_help
-            || self.tab.view == View::Outline
             || matches!(self.tab.reader.mode, Mode::Visual { .. })
     }
 

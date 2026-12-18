@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Actions `find_file`, `find_in_folder`, `next_tab` and `previous_tab` for `[keymap.custom]`
 
 ### Changed
+- The outline (`o`, `Space e`) is a sidebar left of the text instead of a page of its own. It stays open and follows the reading; `Ctrl-h` and `Ctrl-l` move between it and the text, and a click goes to a heading
 - Long table cells wrap inside their column instead of being cut off; when the window is too narrow for the columns, each row is shown as `Header: value` lines. Bold and italic on part of a cell show
 - Long lines of code wrap
 - `q`, `Space q`, `ZZ` and `:q` close the tab, and quit on the last one

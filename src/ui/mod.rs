@@ -11,6 +11,7 @@ mod follow;
 mod listbox;
 mod noninteractive;
 mod open;
+mod outline;
 mod picker;
 mod review;
 mod tab;
@@ -60,12 +61,6 @@ const LOOK_EVERY: Duration = Duration::from_millis(900);
 
 /// Length of an animated page move.
 const ANIMATION: Duration = Duration::from_millis(100);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum View {
-    Document,
-    Outline,
-}
 
 /// A page move being animated from `from` to the reader's `top`.
 #[derive(Debug, Clone, Copy)]
@@ -358,7 +353,7 @@ impl App {
             self.handle_outcome(outcome);
         }
         if s.outline {
-            self.open_outline();
+            self.focus_outline();
         }
         if let Some(place) = s.place {
             self.goto_place(&place, false);
@@ -474,8 +469,8 @@ impl App {
             self.popup_key(key);
             return false;
         }
-        if self.tab.view == View::Outline {
-            return self.outline_key(key);
+        if self.outline_focused() && self.outline_key(key) {
+            return false;
         }
         if self.cmdline.is_some() {
             return self.cmdline_key(key);
@@ -588,7 +583,7 @@ impl App {
                 });
             }
             Outcome::Message(m) => self.message = Some(m),
-            Outcome::OpenOutline => self.open_outline(),
+            Outcome::OpenOutline => self.toggle_outline(),
             Outcome::ToggleHelp => self.show_help = !self.show_help,
             Outcome::CopyDocument => {
                 use crate::document::view::{view, with_notes, ViewMode};
@@ -643,28 +638,34 @@ impl App {
                 return self.go_to_tab(i);
             }
         }
-        match (self.tab.view, mouse.kind) {
-            (View::Outline, MouseEventKind::ScrollUp) => self.outline_move(-1),
-            (View::Outline, MouseEventKind::ScrollDown) => self.outline_move(1),
-            (View::Document, MouseEventKind::ScrollUp) => {
+        if self.over_outline(mouse.column, mouse.row) {
+            return match mouse.kind {
+                MouseEventKind::ScrollUp => self.outline_wheel(-1),
+                MouseEventKind::ScrollDown => self.outline_wheel(1),
+                MouseEventKind::Down(MouseButton::Left) => self.outline_click(mouse.row),
+                _ => {}
+            };
+        }
+        match mouse.kind {
+            MouseEventKind::ScrollUp => {
                 self.tab
                     .reader
                     .apply(&self.tab.layout, scroll_n(Scroll::LineUp, 3));
             }
-            (View::Document, MouseEventKind::ScrollDown) => {
+            MouseEventKind::ScrollDown => {
                 self.tab
                     .reader
                     .apply(&self.tab.layout, scroll_n(Scroll::LineDown, 3));
             }
-            (View::Document, MouseEventKind::Down(MouseButton::Left))
+            MouseEventKind::Down(MouseButton::Left)
                 if self.sidebar_click(mouse.column, mouse.row) => {}
-            (View::Document, MouseEventKind::Down(MouseButton::Left)) => {
+            MouseEventKind::Down(MouseButton::Left) => {
                 self.tab.popup = None;
                 if let Some(p) = self.mouse_pos(mouse) {
                     self.tab.reader.click(&self.tab.layout, p);
                 }
             }
-            (View::Document, MouseEventKind::Drag(MouseButton::Left)) => {
+            MouseEventKind::Drag(MouseButton::Left) => {
                 if let Some(p) = self.mouse_pos(mouse) {
                     self.tab.reader.drag(&self.tab.layout, p);
                 }
@@ -689,96 +690,6 @@ impl App {
         })
     }
 
-    /// Show the outline with the heading of the cursor's section selected.
-    fn open_outline(&mut self) {
-        let element = if self.tab.layout.is_empty() {
-            0
-        } else {
-            let t = self.tab.layout.text_pos(self.tab.reader.cursor);
-            self.tab.layout.blocks.get(t.block).map_or(0, |b| b.element)
-        };
-        let here = self
-            .tab
-            .outline
-            .iter()
-            .rposition(|item| item.element_index <= element)
-            .unwrap_or(0);
-        self.tab
-            .outline_state
-            .select(if self.tab.outline.is_empty() {
-                None
-            } else {
-                Some(here)
-            });
-        self.tab.view = View::Outline;
-    }
-
-    fn outline_move(&mut self, delta: isize) {
-        let len = self.tab.outline.len();
-        if len == 0 {
-            return;
-        }
-        let current = self.tab.outline_state.selected().unwrap_or(0) as isize;
-        let next = (current + delta).clamp(0, len as isize - 1) as usize;
-        self.tab.outline_state.select(Some(next));
-    }
-
-    /// Keys in the outline: movement keys move the selection, Enter opens it.
-    fn outline_key(&mut self, key: KeyEvent) -> bool {
-        let action = match key.code {
-            KeyCode::Enter => Some(Action::OutlineSelect),
-            _ => self.keymap.get_action(&binding(key)),
-        };
-        let step = match action {
-            Some(Action::ScrollUp) => Some(-1),
-            Some(Action::ScrollDown) => Some(1),
-            Some(Action::HalfPageUp) => Some(-5),
-            Some(Action::HalfPageDown) => Some(5),
-            Some(Action::PageUp) => Some(-10),
-            Some(Action::PageDown) => Some(10),
-            Some(Action::GotoStart) => Some(isize::MIN / 2),
-            Some(Action::GotoEnd) => Some(isize::MAX / 2),
-            _ => None,
-        };
-        if let Some(step) = step {
-            self.outline_move(step);
-            return false;
-        }
-        match action {
-            Some(Action::Quit) => return self.close_tab(),
-            Some(Action::ToggleOutline) | Some(Action::Escape) => self.tab.view = View::Document,
-            Some(Action::OutlineSelect) => {
-                let element = self
-                    .tab
-                    .outline_state
-                    .selected()
-                    .and_then(|i| self.tab.outline.get(i))
-                    .map(|item| item.element_index);
-                if let Some(e) = element {
-                    // Open the folds that hide the heading first.
-                    let hiding = crate::reader::fold::containing(&self.tab.layout, e);
-                    if !hiding.is_empty() {
-                        for i in hiding {
-                            self.tab
-                                .reader
-                                .folds
-                                .remove(&self.tab.layout.sections[i].element);
-                        }
-                        self.tab.reader.refold = true;
-                        self.sync_layout();
-                    }
-                    if let Some(&line) = self.tab.layout.element_first_line.get(e) {
-                        self.tab.reader.goto_heading(&self.tab.layout, line);
-                    }
-                }
-                self.tab.view = View::Document;
-            }
-            Some(Action::ToggleHelp) => self.show_help = true,
-            _ => {}
-        }
-        false
-    }
-
     /// The key table the reader's mode reads keys with.
     fn key_mode(&self) -> crate::vim::KeyMode {
         use crate::vim::KeyMode;
@@ -793,7 +704,7 @@ impl App {
     fn update_hint_timer(&mut self) {
         let waiting = self.vim
             && self.which_key
-            && self.tab.view == View::Document
+            && !self.outline_focused()
             && self.parser.pending_kind().is_some_and(has_hints);
         if !waiting {
             self.pending_since = None;

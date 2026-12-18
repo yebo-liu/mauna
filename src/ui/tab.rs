@@ -7,14 +7,15 @@ use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{ListState, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::figures::Figures;
+use super::outline::Outline;
 use super::review::{self, Popup, Sidebar};
-use super::{picker, Animation, App, Startup, View};
+use super::{picker, Animation, App, Startup};
 use crate::document::view::ViewMode;
 use crate::document::{generate_outline, Document, DocumentMetadata, OutlineItem};
 use crate::layout::{DocLayout, Pos};
@@ -48,9 +49,9 @@ pub struct DocTab {
     /// The settings shared by all tabs that the layout was built with.
     pub(super) look: Option<Look>,
     pub(super) reader: ReaderState,
-    pub(super) view: View,
+    /// The outline sidebar, when it is open.
+    pub(super) outline_bar: Option<Outline>,
     pub(super) outline: Vec<OutlineItem>,
-    pub(super) outline_state: ListState,
     pub(super) anim: Option<Animation>,
     pub(super) figures: Figures,
     pub(super) startup: Option<Startup>,
@@ -110,8 +111,7 @@ impl DocTab {
             layout_key: (0, 0),
             look: None,
             reader,
-            view: View::Document,
-            outline_state: ListState::default(),
+            outline_bar: None,
             anim: None,
             figures,
             startup: Some(startup),
@@ -355,6 +355,10 @@ impl App {
         let mut old = std::mem::replace(&mut self.tab, tab);
         self.tab.older = std::mem::take(&mut old.older);
         old.newer.clear();
+        // An open outline stays open from note to note.
+        if old.outline_bar.is_some() && !self.tab.outline.is_empty() {
+            self.tab.outline_bar = Some(Outline::default());
+        }
         self.tab.older.push(old);
         if self.tab.older.len() > MOST_VISITED {
             self.tab.older.remove(0);

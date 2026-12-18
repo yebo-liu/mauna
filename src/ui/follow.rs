@@ -198,6 +198,11 @@ impl App {
         tab.order = old.order;
         tab.sidebar = old.sidebar.take();
         tab.last_picker = old.last_picker.take();
+        let last = tab.outline.len().checked_sub(1);
+        tab.outline_bar = old.outline_bar.take().zip(last).map(|(mut o, last)| {
+            o.selected = o.selected.min(last);
+            o
+        });
         tab.reader.scrolloff = old.reader.scrolloff;
         if old.reader.mode == Mode::Cursor {
             tab.reader.mode = Mode::Cursor;

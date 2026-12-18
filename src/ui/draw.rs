@@ -6,14 +6,13 @@ use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{
-        Block, Borders, Clear, List, ListItem, Paragraph, Scrollbar, ScrollbarOrientation,
-        ScrollbarState, Wrap,
+        Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap,
     },
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
 
-use super::{App, View};
+use super::App;
 use crate::keymap::{Action, Keymap};
 use crate::layout::Pos;
 use crate::reader::Mode;
@@ -35,30 +34,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     app.draw_tabs(f, rows[0]);
     let rows = &rows[1..];
 
-    match app.tab.view {
-        View::Document => {
-            let side = if app.tab.sidebar.is_some() {
-                super::review::sidebar_width(rows[0].width)
-            } else {
-                0
-            };
-            if side > 0 {
-                let text = Rect {
-                    width: rows[0].width - side,
-                    ..rows[0]
-                };
-                let bar = Rect {
-                    x: text.right(),
-                    width: side,
-                    ..rows[0]
-                };
-                draw_document(f, text, app);
-                app.draw_sidebar(f, bar);
-            } else {
-                draw_document(f, rows[0], app);
-            }
-        }
-        View::Outline => draw_outline(f, rows[0], app),
+    let had_outline = app.tab.outline_bar.is_some();
+    draw_columns(f, rows[0], app);
+    if app.tab.outline_bar.is_some() != had_outline {
+        // `--outline` opens it with the first layout: it needs its columns.
+        f.render_widget(Clear, rows[0]);
+        draw_columns(f, rows[0], app);
     }
     draw_status(f, rows[1], app);
     draw_message(f, rows[2], app);
@@ -94,6 +75,31 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.show_help {
         draw_help(f, app);
     }
+}
+
+/// The outline on the left, the text, the review sidebar on the right.
+fn draw_columns(f: &mut Frame, area: Rect, app: &mut App) {
+    let (outline, rest) = app.outline_split(area);
+    if rest.width > 0 {
+        let side = match app.tab.sidebar.is_some() {
+            true => super::review::sidebar_width(rest.width),
+            false => 0,
+        };
+        let text = Rect {
+            width: rest.width - side,
+            ..rest
+        };
+        draw_document(f, text, app);
+        if side > 0 {
+            let bar = Rect {
+                x: text.right(),
+                width: side,
+                ..rest
+            };
+            app.draw_sidebar(f, bar);
+        }
+    }
+    app.draw_outline(f, outline);
 }
 
 /// The selected item, drawn reversed while reading: its anchor, or the
@@ -251,7 +257,8 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
     let typing = app.tab.reader.mode == Mode::Prompt
         || app.cmdline.is_some()
         || app.picker.is_some()
-        || app.finder.is_some();
+        || app.finder.is_some()
+        || app.outline_focused();
     let hidden = app.vim && matches!(app.tab.reader.mode, Mode::Normal | Mode::Label);
     if app.tab.anim.is_none() && !app.show_help && !typing && !hidden && c.line >= top {
         let row = c.line - top;
@@ -261,33 +268,11 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
     }
 }
 
-fn draw_outline(f: &mut Frame, area: Rect, app: &mut App) {
-    let items: Vec<ListItem> = app
-        .tab
-        .outline
-        .iter()
-        .map(|item| {
-            let indent = "  ".repeat(item.level.saturating_sub(1) as usize);
-            ListItem::new(format!("{indent}{}", item.title))
-        })
-        .collect();
-    let list = List::new(items)
-        .block(
-            Block::default()
-                .title(" Outline ")
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::Green)),
-        )
-        .highlight_style(Style::default().bg(Color::Blue).fg(Color::White))
-        .highlight_symbol("➤ ");
-    f.render_stateful_widget(list, area, &mut app.tab.outline_state);
-}
-
 fn draw_status(f: &mut Frame, area: Rect, app: &App) {
-    let (badge, badge_bg) = match (app.tab.view, app.tab.reader.mode) {
+    let (badge, badge_bg) = match (app.outline_focused(), app.tab.reader.mode) {
         _ if app.picker.is_some() => (" PICK ", Color::Cyan),
         _ if app.finder.is_some() => (" FIND ", Color::Cyan),
-        (View::Outline, _) => (" OUTLINE ", Color::Green),
+        (true, _) => (" OUTLINE ", Color::Green),
         (
             _,
             Mode::Visual {

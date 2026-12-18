@@ -151,7 +151,7 @@ There is no cursor while reading: the page scrolls.
 | `Ctrl-o` `Ctrl-i` | Back / forward through jumps, and through the documents that links led to |
 | `zt` `zz` `zb` | The selection (or the top line) to the top, middle, bottom |
 | `zc` `zo` `za`, `zM` `zR`, `zm` `zr` | Fold the section at the top, all sections, one level more / less |
-| `R`, `o` | Review sidebar, outline |
+| `o`, `R` | Outline in a sidebar on the left; review sidebar on the right |
 | `:` | Command line |
 | `J` `K` | Previous / next tab |
 | `q` | Close the tab; on the last one, quit |
@@ -207,14 +207,14 @@ Yanked text goes to the system clipboard, or through the terminal (OSC 52) over 
 | Keys | Action |
 |------|--------|
 | `Space /` | All keys |
-| `Space e` | Outline |
+| `Space e` | Outline: `j` `k` choose a heading, `Enter` goes there, `Esc` back to the text, `o` or `q` closes it |
 | `Space m` | Marks |
 | `Space f` + key | Files: `f` in the library, `b` in this folder. Lists: `h` headings, `g` figure and table captions, `c` citations, `a` comments, `n` notes, `l` links, `e` equations, `j` jumps, `/` grep the text, `w` grep the word, `r` the last list again |
 | `Space r` + key | Reading view: `r` Markup → Final → Original, `m` `f` `o` choose one, `n` review sidebar, `c` `a` sidebar on changes, comments, `t` light or dark theme |
 | `Space y` + key | Copy: `y` the citation's Better BibTeX citekey (several works: `key1,key2`), `r` its full references, `d` the whole document |
 | `Space z` + key | Zotero and citations: `z` show in Zotero, `o` open the DOI, `d` reference-list entry, `r` where cited, `k` details, `y` copy references, `m` citations missing from the reference list |
 | `Space u` + key | Toggles: `w` text width, `c` colour, `i` pictures, `l` line numbers, `L` relative numbers, `h` search highlights, `S` smooth scrolling, `k` which-key panel |
-| `Space w` + key | Windows: `h` text, `l` sidebar, `w` the other |
+| `Space w` + key | Windows: `h` left (outline), `l` right (review sidebar), `w` the other |
 | `Space b j` | Go to a tab by its letter |
 | `Space o`, `Space p`, `Space q` | Open the document in Word (the system's app for it), settings, close the tab |
 
@@ -392,7 +392,7 @@ mauna [OPTIONS] [FILE]...
 
 | Option | Description |
 |--------|-------------|
-| `-o, --outline` | Start in the outline |
+| `-o, --outline` | Start with the outline open |
 | `-p, --page <PAGE>` | Start at a page |
 | `-s, --search <TERM>` | Search and highlight a term at start |
 | `-r, --restore-position` | Reopen at the last position even if `restore_position = false` |

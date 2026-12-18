@@ -812,3 +812,126 @@ fn what_is_highlighted_is_what_is_copied() {
     let letters = |s: &str| s.chars().filter(|c| c.is_alphabetic()).count();
     assert_eq!(letters(&lit), letters(long) + letters("After"), "{lit}");
 }
+
+fn sections() -> Document {
+    let mut body = Vec::new();
+    for i in 0..6 {
+        body.push(heading(1, &format!("Part {i}"), None));
+        body.extend((0..20).map(|n| para(&format!("text {i}.{n}"))));
+        body.push(heading(2, &format!("Detail {i}"), None));
+        body.extend((0..20).map(|n| para(&format!("more {i}.{n}"))));
+    }
+    let mut d = doc(body);
+    d.metadata.file_path = "/s/s.docx".into();
+    d
+}
+
+#[test]
+fn the_outline_stands_beside_the_text() {
+    let mut s = Screen::with(vec![sections()]);
+    s.keys("o");
+    let row = s.rows()[1].clone();
+    assert!(row.contains("Part 0") && s.rows()[0].contains("■ Part 0"));
+    assert!(s.text().contains("text 0.1") && s.text().contains(" OUTLINE "));
+    // Choose a heading: the text goes there and has the keys; the outline
+    // stays, on the heading being read.
+    s.keys("jjj\r");
+    assert!(s.text().contains("more 1.1") && s.text().contains("Outline"));
+    assert!(s.text().contains(" NORMAL "));
+    s.keys("]s");
+    assert_eq!(s.app.tab.outline_bar.as_ref().unwrap().selected, 4);
+    // Back to it from the text, to the text with Esc, and closed.
+    s.keys("o");
+    assert!(s.app.outline_focused());
+    s.keys("\x1b");
+    assert!(!s.app.outline_focused() && s.text().contains("Outline"));
+    s.ctrl('h');
+    assert!(s.app.outline_focused());
+    s.ctrl('l');
+    assert!(!s.app.outline_focused());
+    s.keys(" eo");
+    assert!(!s.text().contains("Outline"), "{}", s.text());
+    assert_eq!(s.app.tab.layout.width, 79);
+}
+
+#[test]
+fn the_outline_passes_on_what_is_not_its_own() {
+    let mut s = Screen::with(vec![long("a"), sections()]);
+    s.keys("o fh");
+    assert!(s.app.picker.is_some());
+    s.keys("\x1b\x1bo:");
+    assert!(s.app.cmdline.is_some());
+    s.keys("\x1boK");
+    assert_eq!(s.front(), "a.docx");
+    s.keys("Jq");
+    assert!(s.app.tab.outline_bar.is_none());
+    assert_eq!(s.app.tab_count(), 2, "q closed the outline, not the tab");
+}
+
+#[test]
+fn both_sidebars_and_narrow_windows() {
+    let mut s = Screen::sized(50, 12);
+    let tab = s
+        .app
+        .new_tab(sections(), Figures::default(), Startup::default());
+    s.app.show_in_front(tab);
+    s.draw();
+    // No room for both: the outline while it is used, then the text.
+    s.keys("o");
+    assert!(s.text().contains("Part 2") && !s.text().contains("text 0.1"));
+    s.keys("j\r");
+    assert!(!s.text().contains("Outline") && s.text().contains("more 0.1"));
+    for (w, h) in [(1, 1), (3, 3), (62, 2), (200, 60)] {
+        let mut s = Screen::sized(w, h);
+        let tab = s
+            .app
+            .new_tab(sections(), Figures::default(), Startup::default());
+        s.app.show_in_front(tab);
+        s.keys("ojjG\roRq");
+    }
+}
+
+#[test]
+fn a_click_in_the_outline_goes_to_its_heading() {
+    let mut s = Screen::with(vec![sections()]);
+    s.keys("o\x1b");
+    let mouse = |kind, row| {
+        Event::Mouse(MouseEvent {
+            kind,
+            column: 3,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    s.app
+        .handle_event(mouse(MouseEventKind::Down(MouseButton::Left), 3));
+    s.draw();
+    assert!(s.text().contains("text 1.1"), "{}", s.text());
+    s.app.handle_event(mouse(MouseEventKind::ScrollDown, 3));
+    s.draw();
+    assert!(s.app.outline_focused());
+    assert_eq!(s.app.tab.outline_bar.as_ref().unwrap().selected, 3);
+}
+
+#[test]
+fn a_document_without_headings_has_no_outline() {
+    let mut d = doc(vec![para("only text")]);
+    d.metadata.file_path = "/n/n.docx".into();
+    let mut s = Screen::with(vec![d]);
+    s.keys("o");
+    assert!(s.app.tab.outline_bar.is_none());
+    assert!(s.app.message.as_deref().unwrap().contains("No headings"));
+}
+
+#[test]
+fn the_outline_can_be_open_from_the_start() {
+    let mut s = Screen::new();
+    let startup = Startup {
+        outline: true,
+        ..Startup::default()
+    };
+    let tab = s.app.new_tab(sections(), Figures::default(), startup);
+    s.app.show_in_front(tab);
+    s.draw();
+    assert!(s.text().contains("Outline") && s.text().contains("text 0.1"));
+}
