@@ -6,8 +6,10 @@ use syntect::parsing::{ParseState, Scope, ScopeStack, SyntaxReference, SyntaxSet
 
 use super::models::{DocumentElement, Token};
 
-/// Longer code is shown in one colour: reading it would hold up the file.
-const LONGEST: usize = 200_000;
+/// Longer code is shown in one colour, and so is what comes after this much
+/// of it: reading it would hold up the file.
+const LONGEST: usize = 50_000;
+const MOST: usize = 400_000;
 
 static SYNTAXES: Lazy<SyntaxSet> = Lazy::new(two_face::syntax::extra_newlines);
 
@@ -60,6 +62,7 @@ pub fn all(elements: &mut [DocumentElement]) {
     }
     let mut blocks: Vec<Block> = Vec::new();
     let mut properties = false;
+    let mut total = 0;
     for element in elements {
         let is_properties =
             matches!(element, DocumentElement::Fold { kind, .. } if kind == "properties");
@@ -74,6 +77,10 @@ pub fn all(elements: &mut [DocumentElement]) {
                 None if properties => "yaml".to_string(),
                 None => continue,
             };
+            total += text.len();
+            if total > MOST {
+                break;
+            }
             blocks.push(Block {
                 text,
                 language,

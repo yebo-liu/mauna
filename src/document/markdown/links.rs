@@ -2,6 +2,7 @@
 //! files that names in it mean, as Obsidian looks them up.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -33,6 +34,8 @@ pub struct Vault {
     /// keeps it, unless told otherwise.
     pub joins_lines: bool,
     names: OnceLock<Arc<Names>>,
+    /// What is in the folders looked into.
+    folders: Mutex<HashMap<PathBuf, Vec<OsString>>>,
 }
 
 impl Vault {
@@ -48,6 +51,7 @@ impl Vault {
             root: root.to_path_buf(),
             joins_lines,
             names: OnceLock::new(),
+            folders: Mutex::default(),
             folder,
         }
     }
@@ -65,7 +69,7 @@ impl Vault {
             for name in [&with_md, name] {
                 let path = clean(&folder.join(name));
                 if path.is_file() {
-                    return Some(path);
+                    return Some(self.as_on_disk(path));
                 }
             }
         }
@@ -83,6 +87,41 @@ impl Vault {
                 .min_by_key(|path| (self.distance(path), path.as_os_str().len()))
                 .cloned()
         })
+    }
+
+    /// `path` as its folders spell it: macOS and Windows find `plume.md`
+    /// when the file is `Plume.md`, and one file should have one name.
+    fn as_on_disk(&self, path: PathBuf) -> PathBuf {
+        let Ok(below) = path.strip_prefix(&self.root) else {
+            return path;
+        };
+        let mut out = self.root.clone();
+        for part in below.components() {
+            let wanted = part.as_os_str();
+            let mut folders = match self.folders.lock() {
+                Ok(folders) => folders,
+                Err(_) => return path,
+            };
+            let names = folders.entry(out.clone()).or_insert_with(|| {
+                let entries = std::fs::read_dir(&out).into_iter().flatten().flatten();
+                entries.map(|e| e.file_name()).collect()
+            });
+            let name = match names.iter().any(|n| n == wanted) {
+                true => wanted.to_os_string(),
+                false => {
+                    let folded = fold(&wanted.to_string_lossy());
+                    let same = |n: &&OsString| fold(&n.to_string_lossy()) == folded;
+                    names
+                        .iter()
+                        .find(same)
+                        .cloned()
+                        .unwrap_or_else(|| wanted.to_os_string())
+                }
+            };
+            drop(folders);
+            out.push(name);
+        }
+        out
     }
 
     /// Folders to climb and go down from the note to `path`.
@@ -132,7 +171,7 @@ impl Vault {
     pub fn file(&self, name: &str) -> Option<PathBuf> {
         let beside = clean(&self.folder.join(name));
         if beside.exists() {
-            return Some(beside);
+            return Some(self.as_on_disk(beside));
         }
         self.find(name)
     }
@@ -141,6 +180,21 @@ impl Vault {
 /// An address for another program: `https://…`, `mailto:…`, `zotero://…`.
 pub fn is_address(target: &str) -> bool {
     SCHEME.is_match(target) || target.starts_with("//")
+}
+
+/// Letters and digits in lower case, white space and dashes as one dash:
+/// how both Obsidian's and GitHub's links to headings compare.
+pub fn slug(text: &str) -> String {
+    let words = text
+        .split(|c: char| c.is_whitespace() || matches!(c, '-' | '_'))
+        .map(|w| {
+            w.chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect::<String>()
+        })
+        .filter(|w| !w.is_empty());
+    words.collect::<Vec<_>>().join("-")
 }
 
 /// `name` and `#place`, if any.
@@ -285,6 +339,9 @@ pub(super) mod tests {
         assert!(!v.joins_lines);
         assert_eq!(v.find("Plume"), Some(at("Plume.md")));
         assert_eq!(v.find("only HERE"), Some(at("b/deep/Only here.md")));
+        // One file has one name, however a link spells it.
+        assert_eq!(v.find("plume"), Some(at("Plume.md")));
+        assert_eq!(v.file("NEAR/dune.md"), Some(at("a/near/Dune.md")));
         // The nearest of two, unless the link says which.
         assert_eq!(v.find("Dune"), Some(at("a/near/Dune.md")));
         assert_eq!(v.find("b/Dune"), Some(at("b/Dune.md")));
@@ -324,6 +381,14 @@ pub(super) mod tests {
         let strict = r#"{"strictLineBreaks": true}"#;
         fs::write(dir.0.join(".obsidian/app.json"), strict).unwrap();
         assert!(Vault::of(&dir.0.join("n.md")).joins_lines);
+    }
+
+    #[test]
+    fn headings_as_links_write_them() {
+        assert_eq!(slug("Some Part: 2.1"), slug("some-part-21"));
+        assert_eq!(slug("Some Part: 2.1"), slug("Some Part 2.1"));
+        assert_eq!(slug("方法 与 材料"), "方法-与-材料");
+        assert_ne!(slug("One"), slug("Two"));
     }
 
     #[test]

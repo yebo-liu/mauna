@@ -62,6 +62,8 @@ pub struct Inline<'r, 'v> {
     pieces: Vec<Piece>,
     /// A line break in the file that joins lines, waiting for the text after.
     joins: bool,
+    /// How many nodes are open.
+    depth: usize,
 }
 
 impl<'r, 'v> Inline<'r, 'v> {
@@ -71,6 +73,7 @@ impl<'r, 'v> Inline<'r, 'v> {
             reader,
             pieces: Vec::new(),
             joins: false,
+            depth: 0,
         };
         let mut style = Style::default();
         inline.children(node, &mut style);
@@ -78,9 +81,14 @@ impl<'r, 'v> Inline<'r, 'v> {
     }
 
     fn children<'a>(&mut self, node: &'a AstNode<'a>, style: &mut Style) {
+        if self.depth >= super::DEEPEST {
+            return self.push(&text_of(node), style);
+        }
+        self.depth += 1;
         for child in node.children() {
             self.node(child, style);
         }
+        self.depth -= 1;
     }
 
     /// The children in `style` changed by `change`.
@@ -105,6 +113,12 @@ impl<'r, 'v> Inline<'r, 'v> {
             NodeValue::Strong(_) => self.within(node, style, |s| s.formatting.bold = true),
             NodeValue::Strikethrough(_) => {
                 self.within(node, style, |s| s.formatting.strikethrough = true)
+            }
+            // One tilde on each side, kept as written.
+            NodeValue::Subscript => {
+                self.text("~", style);
+                self.children(node, style);
+                self.text("~", style);
             }
             NodeValue::Highlight => self.within(node, style, |s| s.formatting.highlight = true),
             NodeValue::Underline | NodeValue::Insert => {

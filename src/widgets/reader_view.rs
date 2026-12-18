@@ -11,7 +11,7 @@ use ratatui::{
     text::Line,
 };
 
-use crate::layout::{DocLayout, Match, Pos};
+use crate::layout::{DocLayout, Match, Pos, TextPos};
 use crate::reader::select;
 use crate::vim::VisualKind;
 
@@ -101,15 +101,17 @@ impl ReaderView<'_> {
             }
             // In a table row the cells stand side by side: what is selected
             // goes by the text, not by the screen.
-            let in_row = (kind == VisualKind::Char && select::in_one_row(l, a, b))
-                .then(|| select::visual_range(l, a, b, kind))
-                .flatten();
+            let row = v.block.filter(|&b| {
+                kind == VisualKind::Char && l.blocks[b].kind == crate::layout::BlockKind::TableRow
+            });
+            let range = row.and_then(|_| select::visual_range(l, a, b, kind));
             for cell in &v.cells {
                 let inside = match kind {
                     VisualKind::Line => true,
-                    VisualKind::Char if in_row.is_some() => cell
-                        .ch
-                        .is_some_and(|ch| in_row.is_some_and(|(s, e)| (s.ch..=e.ch).contains(&ch))),
+                    VisualKind::Char if row.is_some() => {
+                        let at = row.zip(cell.ch).map(|(block, ch)| TextPos { block, ch });
+                        at.zip(range).is_some_and(|(at, (s, e))| s <= at && at <= e)
+                    }
                     VisualKind::Char => {
                         (line > a.line || cell.col >= a.col) && (line < b.line || cell.col <= b.col)
                     }

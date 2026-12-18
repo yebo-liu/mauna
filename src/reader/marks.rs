@@ -59,6 +59,14 @@ impl JumpList {
         self.idx = self.list.len();
     }
 
+    /// Change every place; those `to` has nothing for are dropped.
+    pub fn retain_map(&mut self, to: impl Fn(TextPos) -> Option<TextPos>) {
+        let older = self.list[..self.idx.min(self.list.len())].iter();
+        let idx = older.filter(|t| to(**t).is_some()).count();
+        self.list = self.list.iter().filter_map(|t| to(*t)).collect();
+        self.idx = idx;
+    }
+
     /// The places in the list, oldest first.
     pub fn entries(&self) -> &[TextPos] {
         &self.list

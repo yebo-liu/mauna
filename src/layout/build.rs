@@ -1,6 +1,7 @@
 //! Element-by-element layout: each document element becomes blocks and lines
 //! with the same look the viewer has always had.
 
+#[path = "table.rs"]
 mod table;
 
 use ratatui::style::{Color, Modifier, Style};
@@ -24,6 +25,7 @@ pub(super) fn build(doc: &Document, width: u16, opts: &LayoutOptions) -> DocLayo
         frames_below: 0,
         color: opts.color,
         opts,
+        titles: &doc.extra.titles,
         open: HashMap::new(),
         page_lines: Vec::new(),
         out: DocLayout {
@@ -171,6 +173,7 @@ struct Builder<'a> {
     frames_below: usize,
     color: bool,
     opts: &'a LayoutOptions,
+    titles: &'a HashMap<usize, Vec<FormattedRun>>,
     out: DocLayout,
     /// The anchor of each comment and citation seen so far, to extend it.
     open: HashMap<(AnchorKind, usize), usize>,
@@ -220,7 +223,7 @@ impl Builder<'_> {
     /// Start on element `index`: what it stands in takes columns at its left.
     fn enter(&mut self, doc: &Document, index: usize) {
         let none = Vec::new();
-        let of = |i: usize| doc.frames.get(&i).unwrap_or(&none);
+        let of = |i: usize| doc.extra.frames.get(&i).unwrap_or(&none);
         let frames = of(index);
         if frames.is_empty() {
             return;
@@ -321,7 +324,8 @@ impl Builder<'_> {
                 if *page_break {
                     self.page_lines.push(self.out.lines.len());
                 }
-                self.heading(index, *level, text, number.as_deref(), comments)
+                let runs = self.titles.get(&index);
+                self.heading(index, *level, text, number.as_deref(), comments, runs)
             }
             DocumentElement::Paragraph { runs } => self.paragraph(index, runs),
             DocumentElement::List { items, ordered } => self.list(index, items, *ordered),
@@ -378,6 +382,7 @@ impl Builder<'_> {
         text: &str,
         number: Option<&str>,
         comments: &[usize],
+        runs: Option<&Vec<FormattedRun>>,
     ) {
         let (color, marker) = match level {
             1 => (Color::Yellow, "■ "),
@@ -407,7 +412,7 @@ impl Builder<'_> {
                 style = style.bg(self.opts.background.comment());
             }
         }
-        let gs = plain_graphemes(&title, style);
+        let gs = self.title_graphemes(block, &title, runs, style);
         let rest = " ".repeat(marker.width());
         self.wrapped(&gs, block, (marker, style), &rest);
         self.end_block(block);
@@ -419,6 +424,26 @@ impl Builder<'_> {
             block,
         });
         self.blank();
+    }
+
+    /// A heading's or a fold's first line in `style`: its runs, where it has
+    /// any, keep the looks of their links and citations.
+    fn title_graphemes<'t>(
+        &mut self,
+        block: usize,
+        title: &'t str,
+        runs: Option<&'t Vec<FormattedRun>>,
+        style: Style,
+    ) -> Vec<Grapheme<'t>> {
+        let Some(runs) = runs else {
+            return plain_graphemes(title, style);
+        };
+        self.anchors(block, runs);
+        let mut gs = graphemes(runs, self.color, self.opts.background);
+        for g in &mut gs {
+            g.style = style.patch(g.style);
+        }
+        gs
     }
 
     /// Record the anchors of `runs`, the text of `block`.
@@ -663,7 +688,12 @@ impl Builder<'_> {
                 let n = g.chars().count();
                 let token = styles.next().unwrap_or_default();
                 styles.by_ref().take(n - 1).for_each(|_| ());
-                if used + g.width() > limit && used > 0 {
+                // A tab goes to the next of the stops four columns apart.
+                let (g, wide) = match g {
+                    "\t" => (&"    "[used % 4..], 4 - used % 4),
+                    g => (g, g.width()),
+                };
+                if used + wide > limit && used > 0 {
                     let full = std::mem::replace(&mut lb, self.line());
                     self.push(full, LineKind::Text, Some(block));
                     if width > MORE.width() {
@@ -676,8 +706,10 @@ impl Builder<'_> {
                     true => plain,
                     false => self.token_style(token),
                 };
-                lb.push_grapheme(g, style, Some(offset));
-                used += g.width();
+                for part in g.split_inclusive(' ') {
+                    lb.push_grapheme(part, style, Some(offset));
+                }
+                used += wide;
                 offset += n;
             }
             self.push(lb, LineKind::Text, Some(block));
@@ -712,7 +744,8 @@ impl Builder<'_> {
         };
         let style = self.style(callout_color(kind)).add_modifier(Modifier::BOLD);
         let block = self.begin_block(index, BlockKind::Fold, title.to_string(), true);
-        let gs = plain_graphemes(title, style);
+        let runs = self.titles.get(&index);
+        let gs = self.title_graphemes(block, title, runs, style);
         self.wrapped(&gs, block, (marker, style), "  ");
         self.end_block(block);
         if len == 0 {

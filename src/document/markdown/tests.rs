@@ -233,7 +233,7 @@ fn links_lead_to_files() {
     assert_eq!(link("b"), "https://x.org");
     assert_eq!(link("c"), "#top");
     assert_eq!(link("other note"), other);
-    assert_eq!(d.places["here"], (1, 0));
+    assert_eq!(d.extra.places["here"], (1, 0));
     assert_eq!(runs(&d, 1)[0].text, "End");
 }
 
@@ -360,8 +360,88 @@ fn bytes_that_are_no_text() {
     let path = dir.0.join("n.md");
     std::fs::write(&path, b"caf\xe9 ok").unwrap();
     let d = load(&path, ImageOptions::default()).unwrap();
-    assert!(d.notice.is_some());
+    assert!(d.extra.notice.is_some());
     assert_eq!(drawn(&d, 40), ["caf\u{fffd} ok"]);
+}
+
+#[test]
+fn one_tilde_strikes_nothing() {
+    let d = read("depth 5~10 km and 20~30 km, ~~gone~~ and ~so~");
+    let text: String = runs(&d, 0).iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(text, "depth 5~10 km and 20~30 km, gone and ~so~");
+    assert!(run(&d, 0, "gone").formatting.strikethrough);
+}
+
+#[test]
+fn titles_and_notes_keep_their_links() {
+    let d = read(
+        "# See [w](https://x.org) @smith2020\n\n> [!note] On [y](https://y.org)\n> body\n\nText[^1]\n\n[^1]: A [paper](https://doi.org/1)\n\n    - item one\n    - item two\n\n    ```\n    code line\n    ```\n",
+    );
+    let full = super::super::view::with_notes(d.clone());
+    let l = DocLayout::build(&full, 60, &LayoutOptions::default());
+    let all: Vec<String> = l.lines.iter().map(line_text).collect();
+    assert_eq!(all[0], "■ See w @smith2020");
+    assert_eq!(
+        l.links,
+        ["https://x.org", "https://y.org", "https://doi.org/1"]
+    );
+    assert!(l
+        .anchors
+        .iter()
+        .any(|a| a.kind == crate::layout::AnchorKind::Citation));
+    // The anchor covers the link's own words.
+    let first = l.anchors[0];
+    assert_eq!((first.start.ch, first.end.ch), (4, 4));
+    assert_eq!(d.notes[0].text, "A paper\nitem one\nitem two\ncode line");
+    assert!(all.iter().any(|t| t == "¹ A paper"), "{all:?}");
+}
+
+#[test]
+fn tabs_take_room() {
+    let d = read("a\tb\n\n```go\n\tx\n  \ty\n```");
+    assert_eq!(drawn(&d, 40), ["a b", "", "go", "    x", "    y"]);
+    let DocumentElement::CodeBlock { text, .. } = &d.elements[1] else {
+        panic!()
+    };
+    assert_eq!(text, "\tx\n  \ty", "copied as it is");
+}
+
+#[test]
+fn html_titles_keep_their_spaces_and_text() {
+    assert_eq!(
+        show("<h1>My <b>Great</b> Tool</h1>\n\n<details open><summary>More <i>of</i> it</summary>\n\nx\n\n</details>"),
+        ["■ My Great Tool", "", "▾ More of it", "x"]
+    );
+    assert_eq!(show("<h2>\nCut off\n\n</h2>\n\nText")[0], "  ▶ Cut off");
+}
+
+#[test]
+fn headings_in_quotes_can_be_named() {
+    let d = read("> # Inside\n\nText");
+    assert_eq!(d.extra.places["#inside"], (0, 0));
+}
+
+#[test]
+fn hostile_nesting_does_no_harm() {
+    let dir = Folder::new("md_deep", &["n.md"]);
+    let path = dir.0.join("n.md");
+    let stars = "*_".repeat(3000);
+    let lists: String = (0..400)
+        .map(|i| format!("{}- x\n", "  ".repeat(i)))
+        .collect();
+    for text in [
+        format!("{}deep", ">".repeat(5000)),
+        format!("{stars}deep{}", "_*".repeat(3000)),
+        format!("{}deep{}", "[".repeat(5000), "](x)".repeat(5000)),
+        format!("{lists}deep"),
+        "<details>\n\n".repeat(2000) + "deep",
+    ] {
+        std::fs::write(&path, text).unwrap();
+        let d = load(&path, ImageOptions::default()).unwrap();
+        assert!(drawn(&d, 40).len() < 100_000);
+        let l = DocLayout::build(&d, 40, &LayoutOptions::default());
+        assert!(l.blocks.iter().any(|b| b.text.contains("deep")));
+    }
 }
 
 /// `cargo test --release --lib -- --ignored large_file --nocapture`

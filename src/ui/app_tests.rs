@@ -735,3 +735,80 @@ fn a_word_link_to_a_file_opens_here() {
     s.app.follow("nothing.docx");
     assert!(s.app.message.as_deref().unwrap().contains("No such file"));
 }
+
+#[test]
+fn a_reload_waits_and_keeps_jumps_and_highlights() {
+    let dir = Folder::new("reload_aside");
+    let body: String = (0..60).map(|i| format!("line {i}\n\n")).collect();
+    let a = dir.note("a.md", "[[b]]");
+    let b = dir.note("b.md", &body);
+    let mut s = Screen::reading(&a);
+    s.keys("]u\r");
+    s.settle();
+    s.keys("G/line 5\r");
+    let queries = |s: &Screen| s.app.tab.reader.search.matches.len();
+    assert!(queries(&s) > 1 && s.app.tab.reader.highlight);
+    // Under the outline or the help nothing changes.
+    s.keys("?");
+    dir.note("b.md", &format!("first\n\n{body}"));
+    s.look_twice();
+    assert!(s.app.show_help && !s.text().contains("Reloaded"));
+    s.keys("x");
+    s.look_twice();
+    assert!(s.app.message.as_deref().unwrap().starts_with("Reloaded"));
+    assert!(s.app.tab.reader.highlight && queries(&s) > 1);
+    // Back through the note's own jumps before leaving it.
+    s.ctrl('o');
+    assert_eq!(s.front(), "b.md");
+    assert!(b.exists());
+}
+
+#[test]
+fn repeated_headings_by_number() {
+    let dir = Folder::new("follow_twice");
+    let lines: String = (0..30).map(|i| format!("line {i}\n\n")).collect();
+    let text = format!("x [y](#part-1) [z](#in-a-quote)\n\n# Part\n\n{lines}# Part\n\nsecond\n\n{lines}> ## In a quote\n\n{lines}");
+    let mut s = Screen::reading(&dir.note("a.md", &text));
+    s.keys("]u\r");
+    assert!(s.text().contains("second"), "{}", s.text());
+    s.keys("gg2]u\r");
+    assert!(s.text().contains("In a quote"), "{}", s.text());
+}
+
+#[test]
+fn what_is_highlighted_is_what_is_copied() {
+    use ratatui::style::Modifier;
+    let dir = Folder::new("select_table");
+    let long = "words that go on and on until the cell has to wrap more than once";
+    let text = format!("| a | b |\n|---|---|\n| {long} | {long} |\n\nAfter it");
+    let mut s = Screen::reading(&dir.note("a.md", &text));
+    let l = &s.app.tab.layout;
+    let row = l
+        .blocks
+        .iter()
+        .position(|b| b.text.starts_with("words"))
+        .unwrap();
+    let second = long.chars().count() + 1;
+    let from = l.screen_pos(crate::layout::TextPos {
+        block: row,
+        ch: second,
+    });
+    s.app.tab.reader.mode = crate::reader::Mode::Visual {
+        kind: crate::vim::VisualKind::Char,
+        anchor: from,
+    };
+    s.app.tab.reader.cursor = l.screen_pos(crate::layout::TextPos {
+        block: row + 1,
+        ch: 4,
+    });
+    s.draw();
+    let buffer = s.terminal.backend().buffer();
+    let lit: String = buffer
+        .content
+        .iter()
+        .filter(|c| c.modifier.contains(Modifier::REVERSED))
+        .map(|c| c.symbol())
+        .collect();
+    let letters = |s: &str| s.chars().filter(|c| c.is_alphabetic()).count();
+    assert_eq!(letters(&lit), letters(long) + letters("After"), "{lit}");
+}

@@ -20,9 +20,7 @@ pub fn doc(elements: Vec<DocumentElement>) -> Document {
         comments: Vec::new(),
         notes: Vec::new(),
         citations: Vec::new(),
-        frames: Default::default(),
-        places: Default::default(),
-        notice: None,
+        extra: Default::default(),
     }
 }
 

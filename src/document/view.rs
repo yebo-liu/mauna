@@ -72,9 +72,7 @@ pub fn view(doc: &Document, mode: ViewMode) -> Document {
         comments: doc.comments.clone(),
         notes: doc.notes.clone(),
         citations: doc.citations.clone(),
-        frames: Default::default(),
-        places: Default::default(),
-        notice: None,
+        extra: Default::default(),
     }
 }
 
@@ -169,6 +167,16 @@ fn note_paragraphs(note: &Note) -> Vec<DocumentElement> {
         first_runs.push(plain_run(first.to_string()));
     }
 
+    if let Some((first, rest)) = note.runs.split_first() {
+        first_runs.truncate(1);
+        first_runs[0].text = format!("{} ", superscript(note.number));
+        first_runs.extend(first.iter().cloned());
+        let rest = rest.iter().cloned();
+        return std::iter::once(first_runs)
+            .chain(rest)
+            .map(|runs| DocumentElement::Paragraph { runs })
+            .collect();
+    }
     let mut paragraphs = vec![DocumentElement::Paragraph { runs: first_runs }];
     paragraphs.extend(
         lines
@@ -211,9 +219,7 @@ mod tests {
             comments: Vec::new(),
             notes,
             citations: Vec::new(),
-            frames: Default::default(),
-            places: Default::default(),
-            notice: None,
+            extra: Default::default(),
         }
     }
 
@@ -372,24 +378,28 @@ mod tests {
     fn with_notes_appends_footnotes_then_endnotes_in_number_order() {
         let notes = vec![
             Note {
+                runs: Vec::new(),
                 kind: NoteKind::Endnote,
                 id: 4,
                 number: 1,
                 text: "An endnote.".to_string(),
             },
             Note {
+                runs: Vec::new(),
                 kind: NoteKind::Footnote,
                 id: 9,
                 number: 2,
                 text: "Second footnote,\nwith a second paragraph.".to_string(),
             },
             Note {
+                runs: Vec::new(),
                 kind: NoteKind::Footnote,
                 id: 3,
                 number: 1,
                 text: "First footnote.".to_string(),
             },
             Note {
+                runs: Vec::new(),
                 kind: NoteKind::Endnote,
                 id: 5,
                 number: 12,

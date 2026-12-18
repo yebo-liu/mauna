@@ -384,6 +384,7 @@ impl<'a> RunWalker<'a> {
             None => {
                 let index = self.notes.len();
                 self.notes.push(Note {
+                    runs: Vec::new(),
                     kind,
                     id,
                     number: index_map.len() + 1,
@@ -642,12 +643,14 @@ mod tests {
             notes,
             vec![
                 Note {
+                    runs: Vec::new(),
                     kind: NoteKind::Endnote,
                     id: 2,
                     number: 1,
                     text: "An endnote.".to_string(),
                 },
                 Note {
+                    runs: Vec::new(),
                     kind: NoteKind::Footnote,
                     id: 7,
                     number: 1,

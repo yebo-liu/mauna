@@ -9,26 +9,11 @@ use super::open::{absolute, file_name};
 use super::review::{self, open_external};
 use super::{App, Goes, LOOK_EVERY};
 use crate::document::formats;
-use crate::document::markdown::links::{decode, is_address};
+use crate::document::markdown::links::{decode, is_address, slug};
 use crate::document::DocumentElement;
 use crate::layout::wrap::MISSING;
 use crate::layout::{Anchor, AnchorKind, Pos, TextPos};
-use crate::reader::Mode;
-
-/// Letters and digits in lower case, white space and dashes as one dash:
-/// how both Obsidian's and GitHub's links to headings compare.
-fn slug(text: &str) -> String {
-    let words = text
-        .split(|c: char| c.is_whitespace() || matches!(c, '-' | '_'))
-        .map(|w| {
-            w.chars()
-                .filter(|c| c.is_alphanumeric())
-                .flat_map(char::to_lowercase)
-                .collect::<String>()
-        })
-        .filter(|w| !w.is_empty());
-    words.collect::<Vec<_>>().join("-")
-}
+use crate::reader::{place, Mode};
 
 /// `path#place` as a file there is, and the place in it. A file's own name
 /// may hold a `#`.
@@ -105,17 +90,30 @@ impl App {
         let doc = &self.tab.source;
         let l = &self.tab.layout;
         let found = match place.strip_prefix('^') {
-            Some(id) => doc.places.get(id).copied(),
+            Some(id) => doc.extra.places.get(id).copied(),
             None => {
                 // `#Methods#Samples`: the last one is the one.
                 let wanted = slug(place.rsplit('#').next().unwrap_or(place));
-                doc.elements
-                    .iter()
-                    .position(|e| match e {
-                        DocumentElement::Heading { text, .. } => slug(text) == wanted,
-                        _ => false,
-                    })
-                    .map(|i| (i, 0))
+                let named = |wanted: &str, nth: usize| {
+                    doc.elements
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, e)| match e {
+                            DocumentElement::Heading { text, .. } => slug(text) == wanted,
+                            _ => false,
+                        })
+                        .nth(nth)
+                        .map(|(i, _)| (i, 0))
+                };
+                // GitHub numbers headings that are the same: `#part-1` is
+                // the second one.
+                let again = || {
+                    let (base, n) = wanted.rsplit_once('-')?;
+                    named(base, n.parse().ok()?)
+                };
+                named(&wanted, 0)
+                    .or_else(|| doc.extra.places.get(&format!("#{wanted}")).copied())
+                    .or_else(again)
             }
         };
         let block = found.and_then(|(element, nth)| {
@@ -170,7 +168,8 @@ impl App {
     /// See whether the file in front was changed by another program, and
     /// read it again once it has stayed the same between two looks.
     pub(super) fn look_at_file(&mut self) {
-        if self.looked_at.elapsed() < LOOK_EVERY || self.opener.is_loading() {
+        if self.looked_at.elapsed() < LOOK_EVERY || self.opener.is_loading() || self.reading_aside()
+        {
             return;
         }
         self.looked_at = Instant::now();
@@ -179,7 +178,7 @@ impl App {
         let now = super::tab::stamp(self.tab.path()).filter(|now| *now != read);
         let settled = now.is_some() && now == self.changed;
         self.changed = now;
-        if settled && !matches!(self.tab.reader.mode, Mode::Visual { .. }) {
+        if settled {
             self.changed = None;
             let path = absolute(self.tab.path());
             self.load(&path, Goes::Again);
@@ -203,6 +202,11 @@ impl App {
         if old.reader.mode == Mode::Cursor {
             tab.reader.mode = Mode::Cursor;
         }
+        let highlight = old.reader.highlight;
+        // The places jumped from move with their text, as marks do.
+        let mut jumps = std::mem::take(&mut old.reader.jumps);
+        let last_jump = old.reader.marks.last_jump;
+        let before = std::mem::take(&mut old.layout);
         if tab.review != old.review {
             tab.review = old.review;
             tab.document = review::derive(&tab.source, old.review);
@@ -211,20 +215,17 @@ impl App {
         self.message = Some("Reloaded: the file was changed".into());
         self.message_is_error = false;
         self.sync_layout();
-        let last = self.tab.layout.last_line();
+        let l = &self.tab.layout;
+        let moved = |t: TextPos| {
+            let text = place::snippet_of(&before, t.block);
+            let block = place::find(l, t.block, &text)?;
+            Some(TextPos { block, ..t })
+        };
+        jumps.retain_map(moved);
+        self.tab.reader.jumps = jumps;
+        self.tab.reader.marks.last_jump = last_jump.and_then(moved);
+        self.tab.reader.highlight = highlight;
+        let last = l.last_line();
         self.tab.reader.top = (self.tab.reader.top + below).min(last);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn headings_as_links_write_them() {
-        assert_eq!(slug("Some Part: 2.1"), slug("some-part-21"));
-        assert_eq!(slug("Some Part: 2.1"), slug("Some Part 2.1"));
-        assert_eq!(slug("方法 与 材料"), "方法-与-材料");
-        assert_ne!(slug("One"), slug("Two"));
     }
 }

@@ -101,6 +101,14 @@ pub fn hex_to_color(hex: &str) -> Option<Color> {
     Some(Color::Rgb(r, g, b))
 }
 
+/// A tab in running text is a space: a terminal would drop it.
+fn shown(g: &str) -> &str {
+    match g {
+        "\t" => " ",
+        g => g,
+    }
+}
+
 /// Split runs into graphemes, numbering source chars from 0.
 pub fn graphemes(
     runs: &[FormattedRun],
@@ -125,10 +133,10 @@ pub fn graphemes(
         }
         for g in run.text.graphemes(true) {
             out.push(Grapheme {
-                s: g,
+                s: shown(g),
                 style,
                 ch,
-                width: g.width(),
+                width: shown(g).width(),
             });
             ch += g.chars().count();
         }
@@ -142,10 +150,10 @@ pub fn plain_graphemes(text: &str, style: Style) -> Vec<Grapheme<'_>> {
     let mut ch = 0;
     for g in text.graphemes(true) {
         out.push(Grapheme {
-            s: g,
+            s: shown(g),
             style,
             ch,
-            width: g.width(),
+            width: shown(g).width(),
         });
         ch += g.chars().count();
     }

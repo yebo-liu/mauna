@@ -468,6 +468,7 @@ mod tests {
             ]);
             for number in [1, 2] {
                 d.notes.push(Note {
+                    runs: Vec::new(),
                     kind: NoteKind::Endnote,
                     id: number as i64,
                     number,

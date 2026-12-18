@@ -472,18 +472,21 @@ fn noted_document() -> Document {
         comments: Vec::new(),
         notes: vec![
             Note {
+                runs: Vec::new(),
                 kind: NoteKind::Footnote,
                 id: 2,
                 number: 1,
                 text: "First footnote.".to_string(),
             },
             Note {
+                runs: Vec::new(),
                 kind: NoteKind::Footnote,
                 id: 3,
                 number: 2,
                 text: "Second footnote.\nIts second paragraph.".to_string(),
             },
             Note {
+                runs: Vec::new(),
                 kind: NoteKind::Endnote,
                 id: 1,
                 number: 1,
@@ -491,9 +494,7 @@ fn noted_document() -> Document {
             },
         ],
         citations: Vec::new(),
-        frames: Default::default(),
-        places: Default::default(),
-        notice: None,
+        extra: Default::default(),
     }
 }
 

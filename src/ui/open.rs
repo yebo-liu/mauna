@@ -9,7 +9,7 @@ use anyhow::Result;
 
 use super::figures::{self, Figures};
 use super::tab::{self, DocTab, Stamp};
-use super::{App, Startup};
+use super::{App, Startup, View};
 use crate::document::{self, Document, ImageOptions};
 use crate::reader::Mode;
 
@@ -140,6 +140,16 @@ impl App {
         });
     }
 
+    /// Something lies over the text, or stands in its place: a file does not
+    /// load, nor load again, under it.
+    pub(super) fn reading_aside(&self) -> bool {
+        self.tab.popup.is_some()
+            || self.panel.is_some()
+            || self.show_help
+            || self.tab.view == View::Outline
+            || matches!(self.tab.reader.mode, Mode::Visual { .. })
+    }
+
     /// How this terminal draws pictures, asked once.
     pub(super) fn graphics(&mut self) -> ratatui_image::picker::Picker {
         self.graphics
@@ -155,7 +165,12 @@ impl App {
         // Nor between two keys of one command, nor while letters wait for one.
         let midway =
             self.tab_letters || !self.parser.is_idle() || self.tab.reader.mode == Mode::Label;
-        if typing || midway || self.picker.is_some() || self.finder.is_some() {
+        if typing
+            || midway
+            || self.reading_aside()
+            || self.picker.is_some()
+            || self.finder.is_some()
+        {
             return false;
         }
         let mut changed = false;
@@ -173,6 +188,7 @@ impl App {
         match loaded.result {
             Ok((document, figures)) => {
                 let notice = document
+                    .extra
                     .notice
                     .clone()
                     .or_else(|| document::convert::notice(&loaded.path));

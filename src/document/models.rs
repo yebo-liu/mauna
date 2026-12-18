@@ -36,16 +36,24 @@ pub struct Document {
     /// Citation and bibliography fields. `RunMeta::citation` indexes this.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub citations: Vec<Citation>,
-    /// What an element of a Markdown file stands in, outermost first, by
-    /// element index. Word documents have none.
+    /// What only Markdown files have.
     #[serde(skip)]
+    pub extra: Extra,
+}
+
+/// What a Markdown file has besides its elements. Elements are named by
+/// their index.
+#[derive(Debug, Clone, Default)]
+pub struct Extra {
+    /// What an element stands in, outermost first.
     pub frames: HashMap<usize, Vec<Frame>>,
-    /// What a link can name (`[[note#^id]]`): an element, and which of its
-    /// blocks.
-    #[serde(skip)]
+    /// The text of headings and of the first lines of folds, where it holds
+    /// more than words: links, citations, code.
+    pub titles: HashMap<usize, Vec<FormattedRun>>,
+    /// What a link can name, as an element and which of its blocks: `id` for
+    /// `[[note#^id]]`, and `#slug` for a heading inside a quote or a list.
     pub places: HashMap<String, (usize, usize)>,
     /// Something to tell the reader when the document opens.
-    #[serde(skip)]
     pub notice: Option<String>,
 }
 
@@ -116,6 +124,9 @@ pub struct Note {
     pub number: usize,
     /// Paragraphs joined with newlines.
     pub text: String,
+    /// The paragraphs as runs, when they hold more than words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<Vec<FormattedRun>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

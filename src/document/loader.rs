@@ -152,9 +152,7 @@ fn load_docx(file_path: &Path, image_options: ImageOptions) -> Result<Document> 
         comments,
         notes,
         citations,
-        frames: Default::default(),
-        places: Default::default(),
-        notice: None,
+        extra: Default::default(),
     };
     // Citations typed as text, linked to the reference list.
     super::parsing::text_citations::link(&mut document);
