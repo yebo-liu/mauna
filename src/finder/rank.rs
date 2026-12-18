@@ -3,7 +3,7 @@
 //! `$` end.
 
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use nucleo_matcher::pattern::{Atom, CaseMatching, Normalization};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
@@ -13,19 +13,19 @@ use unicode_normalization::UnicodeNormalization;
 const SHARED: usize = 4000;
 /// What a match in the file name is worth over one in the folder.
 const IN_NAME: u32 = 40;
-/// What a file read just now is worth, fading over [`FADES`].
-const READ_NOW: u32 = 30;
-const FADES: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// What a file used all the time is worth over one never read.
+const USED: f32 = 30.0;
 
 /// A file to choose.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub path: PathBuf,
     pub name: String,
     /// The folder as shown, without a slash at the end.
     pub folder: String,
-    /// When it was last read in mauna.
-    pub recent: Option<SystemTime>,
+    /// How much it is read in mauna, often and lately together: about 1 for
+    /// once today, 0 for never (see `state::Use`).
+    pub used: f32,
     /// When it was last changed.
     pub modified: Option<SystemTime>,
     /// `folder/name`, to match against.
@@ -41,7 +41,7 @@ impl Entry {
             path,
             name,
             folder,
-            recent: None,
+            used: 0.0,
             modified: None,
         }
     }
@@ -77,12 +77,11 @@ fn atoms(query: &str) -> Vec<Atom> {
 
 impl Ranker {
     /// The entries that match, best first, as indices. With nothing typed:
-    /// those read lately, then those changed lately.
+    /// those read most, then those changed lately.
     pub fn rank(&mut self, entries: &[Entry], query: &str) -> Vec<usize> {
         let atoms = atoms(query);
-        let now = SystemTime::now();
         let mut scored = if entries.len() <= SHARED || atoms.is_empty() {
-            self.scores(entries, 0, &atoms, now)
+            self.scores(entries, 0, &atoms)
         } else {
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(8));
             let size = entries.len().div_ceil(threads);
@@ -92,7 +91,7 @@ impl Ranker {
                     .chunks(size)
                     .enumerate()
                     .map(|(n, part)| {
-                        s.spawn(move || Ranker::default().scores(part, n * size, atoms, now))
+                        s.spawn(move || Ranker::default().scores(part, n * size, atoms))
                     })
                     .collect();
                 let done = parts.into_iter().map(|p| p.join().unwrap_or_default());
@@ -102,7 +101,7 @@ impl Ranker {
         scored.sort_by(|&(s, i), &(t, j)| {
             let (a, b) = (&entries[i], &entries[j]);
             t.cmp(&s)
-                .then_with(|| b.recent.cmp(&a.recent))
+                .then_with(|| b.used.total_cmp(&a.used))
                 .then_with(|| b.modified.cmp(&a.modified))
                 .then_with(|| a.name.cmp(&b.name))
                 .then_with(|| a.path.cmp(&b.path))
@@ -112,13 +111,7 @@ impl Ranker {
 
     /// The score and index of each of `entries` that matches; the first is
     /// number `first`.
-    fn scores(
-        &mut self,
-        entries: &[Entry],
-        first: usize,
-        atoms: &[Atom],
-        now: SystemTime,
-    ) -> Vec<(u32, usize)> {
+    fn scores(&mut self, entries: &[Entry], first: usize, atoms: &[Atom]) -> Vec<(u32, usize)> {
         let each = entries.iter().enumerate();
         each.filter_map(|(i, e)| {
             let mut score = 0;
@@ -126,7 +119,7 @@ impl Ranker {
                 score += self.score(atom, e)?;
             }
             if !atoms.is_empty() {
-                score += freshness(e.recent, now);
+                score += bonus(e.used);
             }
             Some((score, first + i))
         })
@@ -176,17 +169,16 @@ impl Ranker {
     }
 }
 
-/// The bonus for a file read at `recent`.
-fn freshness(recent: Option<SystemTime>, now: SystemTime) -> u32 {
-    let Some(read) = recent else { return 0 };
-    let age = now.duration_since(read).unwrap_or_default();
-    let left = 1.0 - age.as_secs_f32() / FADES.as_secs_f32();
-    (READ_NOW as f32 * left.max(0.0)).round() as u32
+/// The bonus for a file used this much: half of [`USED`] for once today,
+/// closer to all of it the more it is read.
+fn bonus(used: f32) -> u32 {
+    (USED * (1.0 - 0.5_f32.powf(used.max(0.0)))).round() as u32
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn entry(path: &str) -> Entry {
         let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
@@ -267,15 +259,26 @@ mod tests {
     }
 
     #[test]
-    fn recent_files_come_first() {
-        let mut all = vec![entry("a/r.docx"), entry("b/r.docx"), entry("c/r.docx")];
-        all[1].recent = days_ago(1);
-        all[2].modified = days_ago(2);
+    fn files_in_use_come_first() {
+        let mut all = vec![
+            entry("a/r.docx"),
+            entry("b/r.docx"),
+            entry("c/r.docx"),
+            entry("d/r.docx"),
+        ];
         all[0].modified = days_ago(9);
+        all[1].used = 1.0;
+        all[2].modified = days_ago(2);
+        all[3].used = 6.0;
         for query in ["", "r.docx"] {
-            assert_eq!(ranked(&all, query), ["b/r.docx", "c/r.docx", "a/r.docx"]);
+            let order = ranked(&all, query);
+            assert_eq!(order, ["d/r.docx", "b/r.docx", "c/r.docx", "a/r.docx"]);
         }
-        assert_eq!(freshness(days_ago(60), SystemTime::now()), 0);
+        // A better match still wins over habit.
+        let mut all = [entry("n/plumes.docx"), entry("n/people-human-mess.docx")];
+        all[1].used = 50.0;
+        assert_eq!(ranked(&all, "plumes")[0], "n/plumes.docx");
+        assert_eq!((bonus(0.0), bonus(1.0), bonus(100.0)), (0, 15, 30));
     }
 
     #[test]

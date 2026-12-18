@@ -213,6 +213,9 @@ impl App {
                     // Where the reader is, rather than what was last saved.
                     startup.saved = self.tab.saved_state(&self.cmd_history);
                 }
+                if goes != Goes::Again {
+                    self.count_opening(&loaded.path);
+                }
                 let mut tab = self.new_tab(document, figures, startup);
                 tab.stamp = loaded.stamp;
                 match goes {

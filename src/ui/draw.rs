@@ -394,6 +394,7 @@ fn draw_message(f: &mut Frame, area: Rect, app: &mut App) {
     }
 }
 
+/// The `?` page: what every key does, by what one wants to do.
 const VIM_HELP: &[(&str, &str)] = &[
     (
         "Read",
@@ -409,11 +410,15 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "Selected",
-        "Enter open, follow a link (Ctrl-o back)   y copy   gd entry   gz Zotero",
+        "Enter open, or follow a link (Ctrl-o comes back)   y copy   Esc clear",
     ),
     (
         "",
-        "f label every link, citation, comment, figure   Esc clear",
+        "gd reference entry   gr where cited   gz in Zotero   gx link or DOI",
+    ),
+    (
+        "",
+        "f a letter on every link, citation, comment, figure: press one",
     ),
     (
         "Search",
@@ -425,7 +430,7 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "Cursor",
-        "c cursor: h j k l w b e 0 $ f t, v select, y copy, Esc back",
+        "c cursor: h j k l w b e 0 $ f t, v select, y copy, K details, Esc back",
     ),
     (
         "",
@@ -436,12 +441,32 @@ const VIM_HELP: &[(&str, &str)] = &[
         "zc zo za close/open/toggle   zM zR all   zm zr one level   zt zz zb",
     ),
     (
+        "",
+        "Enter opens the properties or a callout closed at the top",
+    ),
+    (
         "Files",
-        "Space f f find a file   Space f b in this folder   :e path   J K tabs",
+        "Space f f find a file   Space f b in this folder   :e path or folder",
     ),
     (
         "",
-        "Space b j go to a tab by its letter   q close the tab   :qa quit",
+        "finding: letters in order   'word exact   !word without   ^start  end$",
+    ),
+    (
+        "Tabs",
+        "J K previous/next   Space b j by letter   q close   :qa quit all",
+    ),
+    (
+        "Outline",
+        "o opens it on the left: j k choose, Enter go, Esc to the text, o close",
+    ),
+    (
+        "Review",
+        "R opens it on the right   Space r r markup/final/original",
+    ),
+    (
+        "",
+        "Ctrl-h left, Ctrl-l right, Ctrl-w w other side, Ctrl-w c close",
     ),
     (
         "Command",
@@ -453,25 +478,28 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "",
-        "f h headings  f g captions  f c citations  f a comments  f / grep  f r again",
+        "f h headings   f g captions   f c citations   f a comments   f n notes",
     ),
     (
         "",
-        "r r markup/final/original  r n sidebar  r t theme  y y citekey",
+        "f l links   f e equations   f j jumps   f / grep   f w word   f r again",
     ),
     (
         "",
-        "z Zotero & citations   u toggles   w windows (a panel lists keys)",
+        "y y citekey   y r references   y d whole document   r t light/dark",
+    ),
+    (
+        "",
+        "r reading   z Zotero & citations   u toggles   w windows: wait for the list",
     ),
     (
         "Lists",
-        "type to filter  Ctrl-j/k move  Enter go  Esc: j k, a letter picks, / type",
+        "type to filter   Ctrl-j/k move   Enter go   Esc: a letter picks, / type",
     ),
     (
         "Other",
-        "R sidebar   o outline   ? help   mouse: click, drag, wheel",
+        "? this page   mouse: click, drag, wheel   5j 3l 2]a: counts work",
     ),
-    ("", "Counts work before most keys: 5j  3l  2]a"),
 ];
 
 fn draw_help(f: &mut Frame, app: &mut App) {
@@ -631,5 +659,37 @@ mod tests {
         assert_eq!(gutter_width(999), 4);
         assert_eq!(gutter_width(1000), 5);
         assert_eq!(gutter_width(12345), 6);
+    }
+
+    #[test]
+    fn the_help_page_lists_the_space_menu() {
+        use crate::vim::{hints::hints, KeyMode, PendingKind};
+        let page: Vec<&str> = VIM_HELP
+            .iter()
+            .skip_while(|(group, _)| *group != "Space")
+            .flat_map(|(_, keys)| keys.split("   "))
+            .collect();
+        let all: Vec<&str> = VIM_HELP.iter().map(|(_, keys)| *keys).collect();
+        let all = all.join("   ");
+        for group in [None, Some('f'), Some('b'), Some('y')] {
+            for hint in hints(PendingKind::Leader { group }, KeyMode::Normal) {
+                let keys = match group {
+                    Some(g) => format!("{g} {}", hint.keys),
+                    None => hint.keys.to_string(),
+                };
+                let listed = page.iter().any(|k| k.starts_with(&format!("{keys} ")));
+                let elsewhere = all.contains(&format!("Space {keys} "));
+                let opens_a_group = group.is_none() && hint.desc.starts_with('+');
+                let in_group = opens_a_group && all.contains(&format!("   {keys} "));
+                assert!(listed || elsewhere || in_group, "{keys}: {}", hint.desc);
+            }
+        }
+    }
+
+    #[test]
+    fn the_help_page_fits_eighty_columns() {
+        for (_, keys) in VIM_HELP {
+            assert!(keys.width() + 10 + 2 <= 88, "{} {keys}", keys.width());
+        }
     }
 }

@@ -124,7 +124,7 @@ impl Finder {
             self.index.clear();
             self.shown.clear();
             for e in entries {
-                if seen.contains(&e.path) || (e.recent.is_some() && e.path.exists()) {
+                if seen.contains(&e.path) || (e.used > 0.0 && e.path.exists()) {
                     self.push(e);
                 }
             }
@@ -228,7 +228,7 @@ impl App {
         for e in self.found.get(&finder.scope).into_iter().flatten() {
             finder.push(e.clone());
         }
-        for (path, read) in self.read_before() {
+        for (path, used) in self.read_before() {
             let here = finder.scope == Scope::Library
                 || finder.roots.iter().any(|root| path.starts_with(root));
             if !here || !is_readable(&path) || !path.exists() {
@@ -240,31 +240,29 @@ impl App {
                 finder.push(e);
             }
             let i = finder.index[&path];
-            finder.entries[i].recent = Some(read);
+            finder.entries[i].used = used;
         }
         finder.sort();
         self.message = None;
         self.finder = Some(finder);
     }
 
-    /// The documents read before: the saved ones, and those in tabs.
-    fn read_before(&self) -> Vec<(PathBuf, std::time::SystemTime)> {
-        let mut all: HashMap<PathBuf, std::time::SystemTime> = HashMap::new();
-        if self.persist {
-            if let Ok(saved) = StateManager::load() {
-                all.extend(saved.read_before().map(|(p, t)| (p.to_path_buf(), t)));
-            }
-        }
-        let now = std::time::SystemTime::now();
+    /// The documents read before and how much they are used: the saved ones,
+    /// and those in tabs.
+    fn read_before(&self) -> HashMap<PathBuf, f32> {
+        let mut all = match self.persist.then(StateManager::load) {
+            Some(Ok(saved)) => saved.read_before(std::time::SystemTime::now()),
+            _ => HashMap::new(),
+        };
         for tab in self.tabs().filter(|t| !t.blank) {
-            all.insert(super::open::absolute(tab.path()), now);
+            all.entry(super::open::absolute(tab.path())).or_insert(1.0);
         }
         // The one in front is the last anybody looks for.
         if !self.tab.blank {
             let front = super::open::absolute(self.tab.path());
-            all.insert(front, std::time::SystemTime::UNIX_EPOCH);
+            all.insert(front, f32::MIN_POSITIVE);
         }
-        all.into_iter().collect()
+        all
     }
 
     /// Take what the finder's threads found; true when the list changed.
@@ -304,7 +302,7 @@ impl App {
         if let Some(finder) = self.finder.take() {
             let mut entries = finder.entries;
             for e in &mut entries {
-                e.recent = None;
+                e.used = 0.0;
             }
             self.last_scope = finder.scope.clone();
             self.found.insert(finder.scope, entries);
@@ -360,7 +358,7 @@ fn line(e: &Entry, name: &[usize], folder: &[usize], width: usize) -> Line<'stat
     let column = (width / 2).min(48);
     let gap = column.saturating_sub(e.name.width()).max(2);
     spans.push(Span::raw(" ".repeat(gap)));
-    let tag = if e.recent.is_some() { RECENT } else { "" };
+    let tag = if e.used > 0.0 { RECENT } else { "" };
     let room = width.saturating_sub(e.name.width() + gap + tag.width());
     let mut left = e.folder.width();
     if left <= room {
@@ -430,7 +428,7 @@ mod tests {
     fn a_long_folder_keeps_its_end() {
         let mut e = entry(PathBuf::from("x/paper.docx"), None, &[]);
         e.folder = "/one/two/板块/three/drafts".into();
-        e.recent = Some(std::time::SystemTime::now());
+        e.used = 1.0;
         let text = |w| {
             let l = line(&e, &[0], &[5, 22], w);
             l.spans

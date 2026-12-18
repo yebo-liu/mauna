@@ -760,6 +760,18 @@ impl App {
         StateManager::load().ok()?.get_state(path)
     }
 
+    /// Count that a document was opened, for the finder (errors are ignored).
+    fn count_opening(&self, path: &Path) {
+        if !self.persist {
+            return;
+        }
+        // A state file that cannot be read is left as it is.
+        if let Ok(mut manager) = StateManager::load() {
+            manager.count_opening(path, std::time::SystemTime::now());
+            let _ = manager.save();
+        }
+    }
+
     /// Save where the reader is in `tabs` for next time (errors are ignored).
     fn save_tabs(&self, tabs: &[&DocTab]) {
         if !self.persist {
@@ -790,6 +802,7 @@ impl App {
         };
         self.message = crate::document::convert::notice(Path::new(&document.metadata.file_path));
         let mut tab = self.new_tab(document, figures, startup);
+        self.count_opening(tab.path());
         tab.stamp = tab::stamp(tab.path());
         self.show_in_front(tab);
         for text in failed {

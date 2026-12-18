@@ -167,7 +167,7 @@ There is no cursor while reading: the page scrolls.
 | `q`, `Space q`, `:q` | Close the tab; on the last one, quit |
 | `:qa` | Quit with every tab |
 
-The finder matches as [fzf](https://github.com/junegunn/fzf) does: type letters of the name in order (`geodyn plu` finds `geodynamics-of-plumes.docx`), words in any order, or a folder's name. `'word` must match exactly, `!word` must not match, `^` and `$` mark the start and end (`.docx$`). Files you read lately come first. `mauna` without a file opens it, and `mauna folder` opens it on that folder.
+The finder matches as [fzf](https://github.com/junegunn/fzf) does: type letters of the name in order (`geodyn plu` finds `geodynamics-of-plumes.docx`), words in any order, or a folder's name. `'word` must match exactly, `!word` must not match, `^` and `$` mark the start and end (`.docx$`). Files you read often and lately come first: each opening counts, and counts half as much after a week. `mauna` without a file opens it, and `mauna folder` opens it on that folder.
 
 Tell it where your documents are in the [config file](#configuration):
 

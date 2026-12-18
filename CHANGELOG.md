@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Tabs: `mauna a.docx b.docx` opens each document in a tab. `J` and `K` go to the previous and next tab, `Space b j` shows a letter on each, and a click works too. Each tab keeps its own place, folds and search
-- A file finder: `Space f f` searches the folders listed under `[library]` in the config file, `Space f b` the document's own folder. It matches as fzf does, with files read lately first. `mauna` without a file, or with a folder, opens it
+- A file finder: `Space f f` searches the folders listed under `[library]` in the config file, `Space f b` the document's own folder. It matches as fzf does, with the files you read often and lately first. `mauna` without a file, or with a folder, opens it
 - Markdown: `.md` files open like Word documents, with what Obsidian adds: properties, callouts, `[[links]]`, block links, embedded pictures, highlights, tags and comments. Code is coloured by language
 - Links to other documents open in the same tab, in Markdown and Word; `Ctrl-o` and `Ctrl-i` go back and forward between documents
 - Citations by citekey in Markdown (`[@smith2020]`): their details and `gz` come from Better BibTeX in the running Zotero

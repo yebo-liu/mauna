@@ -101,11 +101,50 @@ pub fn absolute(path: &Path) -> PathBuf {
     }
 }
 
+/// How much a document is used: 1 for each opening, halved for every
+/// [`HALVES`] since. Often and lately are one number this way.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Use {
+    /// The sum at `at`.
+    sum: f32,
+    at: SystemTime,
+}
+
+const HALVES: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// Opening a document again this soon is the same reading.
+const SAME_READING: Duration = Duration::from_secs(60 * 60);
+/// Less than this is as good as never.
+const FORGOTTEN: f32 = 0.001;
+
+impl Use {
+    fn once(at: SystemTime) -> Self {
+        Use { sum: 1.0, at }
+    }
+
+    /// What it comes to at `now`.
+    pub fn now(self, now: SystemTime) -> f32 {
+        let age = now.duration_since(self.at).unwrap_or_default();
+        self.sum * 0.5_f32.powf(age.as_secs_f32() / HALVES.as_secs_f32())
+    }
+
+    fn again(self, now: SystemTime) -> Self {
+        let age = now.duration_since(self.at).unwrap_or_default();
+        let more = if age < SAME_READING { 0.0 } else { 1.0 };
+        Use {
+            sum: self.now(now) + more,
+            at: now,
+        }
+    }
+}
+
 /// Global state manager for all documents
 #[derive(Debug, Serialize, Deserialize)]
 pub struct StateManager {
     /// Map of absolute file paths to their state
     documents: HashMap<String, DocumentState>,
+    /// How much each document is used, by absolute path.
+    #[serde(default)]
+    uses: HashMap<String, Use>,
 }
 
 impl StateManager {
@@ -113,6 +152,7 @@ impl StateManager {
     pub fn new() -> Self {
         Self {
             documents: HashMap::new(),
+            uses: HashMap::new(),
         }
     }
 
@@ -146,7 +186,11 @@ impl StateManager {
 
         let contents = serde_json::to_string_pretty(self).context("Failed to serialize state")?;
 
-        fs::write(&state_path, contents).context("Failed to write state file")?;
+        // Written beside and moved into place: another mauna never reads half
+        // a file.
+        let beside = state_path.with_extension(format!("json.{}", std::process::id()));
+        fs::write(&beside, contents).context("Failed to write state file")?;
+        fs::rename(&beside, &state_path).context("Failed to write state file")?;
 
         Ok(())
     }
@@ -160,11 +204,28 @@ impl StateManager {
             .cloned()
     }
 
-    /// The documents read before and when, in no order.
-    pub fn read_before(&self) -> impl Iterator<Item = (&Path, SystemTime)> {
-        self.documents
-            .iter()
-            .map(|(path, state)| (Path::new(path), state.last_accessed))
+    /// The documents read before and how much they are used now, in no order.
+    pub fn read_before(&self, now: SystemTime) -> HashMap<PathBuf, f32> {
+        // Read before openings were counted: once, when it was last read.
+        let uncounted = self.documents.iter().map(|(path, state)| {
+            let once = Use::once(state.last_accessed);
+            (path, once)
+        });
+        uncounted
+            .chain(self.uses.iter().map(|(path, used)| (path, *used)))
+            .map(|(path, used)| (PathBuf::from(path), used.now(now)))
+            .collect()
+    }
+
+    /// Count an opening of a document.
+    pub fn count_opening(&mut self, file_path: &Path, now: SystemTime) {
+        let key = key(file_path);
+        let before = self.uses.get(&key).copied().or_else(|| {
+            let state = self.documents.get(&key)?;
+            Some(Use::once(state.last_accessed))
+        });
+        let used = before.map_or(Use::once(now), |used| used.again(now));
+        self.uses.insert(key, used);
     }
 
     /// Update state for a document
@@ -181,6 +242,7 @@ impl StateManager {
                 .map(|age| age < max_age)
                 .unwrap_or(false)
         });
+        self.uses.retain(|_, used| used.now(now) > FORGOTTEN);
     }
 
     /// Get the platform-specific state file path
@@ -218,6 +280,56 @@ mod tests {
         manager.set_state(Path::new("a b.docx"), DocumentState::default());
         let absolute = std::env::current_dir().unwrap().join("a b.docx");
         assert!(manager.get_state(&absolute).is_some());
+    }
+
+    #[test]
+    fn use_is_often_and_lately_in_one() {
+        let day = Duration::from_secs(24 * 60 * 60);
+        let now = SystemTime::now();
+        let mut m = StateManager::new();
+        for ago in (1..=10).rev() {
+            m.count_opening(Path::new("/daily.md"), now - day * ago);
+        }
+        m.count_opening(Path::new("/today.md"), now - day / 4);
+        m.count_opening(Path::new("/yesterday.md"), now - day);
+        // Looked into ten times in an hour: one reading.
+        for minute in 0..10u32 {
+            let at = now - day * 2 + Duration::from_secs(60) * minute;
+            m.count_opening(Path::new("/once.md"), at);
+        }
+        let used = m.read_before(now);
+        let of = |p: &str| used[&PathBuf::from(p)];
+        assert!(of("/daily.md") > 4.0);
+        assert!(of("/daily.md") > of("/today.md"));
+        assert!(of("/today.md") > of("/yesterday.md"));
+        assert!(of("/yesterday.md") > of("/once.md"));
+        // Left alone for long, what was used daily is passed by what is new.
+        let later = now + day * 30;
+        m.count_opening(Path::new("/new.md"), later);
+        let used = m.read_before(later);
+        assert!(used[&PathBuf::from("/new.md")] > used[&PathBuf::from("/daily.md")]);
+        // A clock set back does no harm.
+        assert!(Use::once(later).now(now) <= 1.0);
+    }
+
+    #[test]
+    fn documents_read_before_openings_were_counted() {
+        let now = SystemTime::now();
+        let week = Duration::from_secs(7 * 24 * 60 * 60);
+        let mut m = StateManager::new();
+        let state = DocumentState {
+            last_accessed: now - week,
+            ..DocumentState::default()
+        };
+        m.set_state(Path::new("/old.docx"), state);
+        let path = PathBuf::from("/old.docx");
+        #[cfg(not(windows))]
+        {
+            assert!((m.read_before(now)[&path] - 0.5).abs() < 0.01);
+            m.count_opening(&path, now);
+            assert!((m.read_before(now)[&path] - 1.5).abs() < 0.01);
+        }
+        let _ = path;
     }
 
     #[test]
