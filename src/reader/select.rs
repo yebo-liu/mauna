@@ -12,8 +12,8 @@ pub fn text(l: &DocLayout, a: TextPos, b: TextPos) -> String {
     let (a, b) = if a <= b { (a, b) } else { (b, a) };
     let mut out = String::new();
     let mut prev_element: Option<usize> = None;
-    for bi in a.block..=b.block.min(l.blocks.len().saturating_sub(1)) {
-        let block = &l.blocks[bi];
+    let last = b.block.min(l.blocks.len().saturating_sub(1));
+    for (bi, block) in l.blocks.iter().enumerate().take(last + 1).skip(a.block) {
         if block.len == 0 {
             continue;
         }
