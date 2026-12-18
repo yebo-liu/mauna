@@ -1,6 +1,6 @@
 [package]
 name = "mauna"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.89"
 description = "A quiet reader for Word documents and Markdown in the terminal, with the keys of Vim and Zotero Vim Plus"

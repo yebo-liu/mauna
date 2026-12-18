@@ -31,7 +31,7 @@
         };
         mauna = rustPlatform.buildRustPackage rec {
           pname = "mauna";
-          version = "0.1.2";
+          version = "0.3.0";
 
           src = ./.;
 
@@ -46,7 +46,7 @@
           ];
 
           meta = with pkgs.lib; {
-            description = "Expose the contents of .docx files without leaving your terminal. Fast, safe, and smart — no Office required!";
+            description = "A quiet reader for Word documents and Markdown in the terminal";
             homepage = "https://github.com/yebo-liu/mauna";
             license = licenses.mit;
             maintainers = [ ]; 

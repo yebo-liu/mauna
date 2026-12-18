@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-18
+
+mauna reads Markdown now, opens documents in tabs, and finds any file by parts of its name.
+
 ### Added
 - Tabs: `mauna a.docx b.docx` opens each document in a tab. `J` and `K` go to the previous and next tab, `Space b j` shows a letter on each, and a click works too. Each tab keeps its own place, folds and search. `Space ,` lists the open tabs, the last used first, and `Space b b` goes back to the last one
 - A file finder: `Space f f` searches the folders listed under `[library]` in the config file, `Space f b` the document's own folder. It matches as fzf does, with the files you read often and lately first. `mauna` without a file, or with a folder, opens it
@@ -21,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The outline (`o`, `Space e`) is a sidebar left of the text instead of a page of its own. It stays open and follows the reading; `Ctrl-h` and `Ctrl-l` move between it and the text, and a click goes to a heading
 - Long table cells wrap inside their column instead of being cut off; when the window is too narrow for the columns, each row is shown as `Header: value` lines. Bold and italic on part of a cell show
 - Long lines of code wrap
+- Building from source needs Rust 1.89
 - `q`, `Space q`, `ZZ` and `:q` close the tab, and quit on the last one
 - The reading position, marks and folds are found again by their text, so they stay in place when the document is edited between readings
 
