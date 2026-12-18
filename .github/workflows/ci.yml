@@ -14,6 +14,8 @@ jobs:
     name: Build and Test
     runs-on: ${{ matrix.os }}
     strategy:
+      # One system's failure must not hide another's.
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
 
@@ -43,7 +45,7 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Run tests
-        run: cargo test
+        run: cargo test --no-fail-fast
 
       - name: Check build
         run: cargo build --release

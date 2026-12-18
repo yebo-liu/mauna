@@ -298,7 +298,7 @@ mod tests {
             m.count_opening(Path::new("/once.md"), at);
         }
         let used = m.read_before(now);
-        let of = |p: &str| used[&PathBuf::from(p)];
+        let of = |p: &str| used[&absolute(Path::new(p))];
         assert!(of("/daily.md") > 4.0);
         assert!(of("/daily.md") > of("/today.md"));
         assert!(of("/today.md") > of("/yesterday.md"));
@@ -307,7 +307,7 @@ mod tests {
         let later = now + day * 30;
         m.count_opening(Path::new("/new.md"), later);
         let used = m.read_before(later);
-        assert!(used[&PathBuf::from("/new.md")] > used[&PathBuf::from("/daily.md")]);
+        assert!(used[&absolute(Path::new("/new.md"))] > used[&absolute(Path::new("/daily.md"))]);
         // A clock set back does no harm.
         assert!(Use::once(later).now(now) <= 1.0);
     }
@@ -334,7 +334,11 @@ mod tests {
 
     #[test]
     fn a_path_with_parent_folders_is_the_same_document() {
-        let here = std::env::current_dir().unwrap().canonicalize().unwrap();
+        let here = std::env::current_dir().unwrap();
+        // Windows resolves `..` by itself, and has another way to write
+        // canonical paths.
+        #[cfg(not(windows))]
+        let here = here.canonicalize().unwrap();
         assert_eq!(absolute(Path::new("src/../a.docx")), here.join("a.docx"));
         let gone = Path::new("no such folder/../a.docx");
         assert!(absolute(gone).ends_with("a.docx"));

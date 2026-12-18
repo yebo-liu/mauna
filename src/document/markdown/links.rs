@@ -369,7 +369,7 @@ pub(super) mod tests {
         assert_eq!(v.link("https://x.org/a#b"), "https://x.org/a#b");
         assert_eq!(v.link("mailto:a@b.c"), "mailto:a@b.c");
         assert_eq!(v.link("gone.md#x"), "missing:gone.md");
-        let odd = dir.0.join("a/x#1.md").display().to_string();
+        let odd = dir.0.join("a").join("x#1.md").display().to_string();
         assert_eq!(v.link("x%231.md"), odd);
         assert_eq!(v.wikilink("#Heading"), "#Heading");
         assert_eq!(v.wikilink("gone"), "missing:gone");

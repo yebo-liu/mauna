@@ -26,8 +26,11 @@ impl Folder {
         let dir = std::env::temp_dir().join(format!("mauna_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        // Temporary folders are links on macOS.
-        Folder(dir.canonicalize().unwrap())
+        // Temporary folders are links on macOS. (Windows writes canonical
+        // paths in a way of its own.)
+        #[cfg(not(windows))]
+        let dir = dir.canonicalize().unwrap();
+        Folder(dir)
     }
 
     /// A readable Word file at `name`.
