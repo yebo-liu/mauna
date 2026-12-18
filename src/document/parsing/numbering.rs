@@ -239,15 +239,15 @@ impl HeadingNumberTracker {
         self.counters[level_index] += 1;
 
         // Reset all deeper levels
-        for i in (level_index + 1)..6 {
-            self.counters[i] = 0;
+        for counter in &mut self.counters[level_index + 1..6] {
+            *counter = 0;
         }
 
         // Build number string (1.2.3 format)
         let mut parts = Vec::new();
-        for i in 0..=level_index {
-            if self.counters[i] > 0 {
-                parts.push(self.counters[i].to_string());
+        for &counter in &self.counters[..=level_index] {
+            if counter > 0 {
+                parts.push(counter.to_string());
             }
         }
 
