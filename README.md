@@ -1,7 +1,7 @@
 # mauna
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-%232196F3.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
-[![Rust](https://img.shields.io/badge/rust-1.88%2B-%23D34516.svg?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Rust](https://img.shields.io/badge/rust-1.89%2B-%23D34516.svg?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Release](https://img.shields.io/github/v/release/yebo-liu/mauna?style=for-the-badge)](https://github.com/yebo-liu/mauna/releases)
 
 > **For people who want to read Word documents and Markdown notes in the terminal.**
@@ -91,7 +91,7 @@ brew install yebo-liu/tap/mauna
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/yebo-liu/mauna/releases/latest/download/mauna-installer.sh | sh
 ```
 
-**From source** with Cargo (Rust 1.88 or later):
+**From source** with Cargo (Rust 1.89 or later):
 
 ```bash
 cargo install --git https://github.com/yebo-liu/mauna --locked

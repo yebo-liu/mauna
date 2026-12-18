@@ -53,7 +53,12 @@ fn syntax(language: &str) -> Option<&'static SyntaxReference> {
 /// Fill in what the code in `elements` is: each block by the language it
 /// names, the properties as YAML.
 pub fn all(elements: &mut [DocumentElement]) {
-    let mut blocks: Vec<(&str, String, &mut Vec<(usize, Token)>)> = Vec::new();
+    struct Block<'a> {
+        text: &'a str,
+        language: String,
+        tokens: &'a mut Vec<(usize, Token)>,
+    }
+    let mut blocks: Vec<Block> = Vec::new();
     let mut properties = false;
     for element in elements {
         let is_properties =
@@ -69,7 +74,11 @@ pub fn all(elements: &mut [DocumentElement]) {
                 None if properties => "yaml".to_string(),
                 None => continue,
             };
-            blocks.push((text.as_str(), language, tokens));
+            blocks.push(Block {
+                text,
+                language,
+                tokens,
+            });
         }
         properties = is_properties;
     }
@@ -79,8 +88,8 @@ pub fn all(elements: &mut [DocumentElement]) {
     std::thread::scope(|s| {
         for part in blocks.chunks_mut(size) {
             s.spawn(move || {
-                for (text, language, out) in part {
-                    **out = tokens(text, language);
+                for block in part {
+                    *block.tokens = tokens(block.text, &block.language);
                 }
             });
         }

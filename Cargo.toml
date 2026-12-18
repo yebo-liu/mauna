@@ -2,7 +2,7 @@
 name = "mauna"
 version = "0.2.0"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.89"
 description = "A quiet reader for Word documents and Markdown in the terminal, with the keys of Vim and Zotero Vim Plus"
 license = "MIT"
 repository = "https://github.com/yebo-liu/mauna"
