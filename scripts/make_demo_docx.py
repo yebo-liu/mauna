@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Write assets/demo-manuscript.docx, the demo document for mauna's screenshots.
+"""Write assets/demo-manuscript.docx, the demo document for wodu's screenshots.
 
-A short, invented scientific manuscript that exercises what mauna reads:
+A short, invented scientific manuscript that exercises what wodu reads:
 headings in Word's built-in styles, Zotero citation fields and a Zotero
 bibliography, citations typed as text (one missing from the reference list),
 tracked insertions and deletions by two authors, comments with a reply and
@@ -1056,7 +1056,7 @@ def core_xml():
         'xmlns:dcmitype="http://purl.org/dc/dcmitype/" '
         'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
         f"<dc:title>{escape(TITLE)}</dc:title>"
-        "<dc:subject>Demonstration manuscript for mauna (fictional content)</dc:subject>"
+        "<dc:subject>Demonstration manuscript for wodu (fictional content)</dc:subject>"
         "<dc:creator>Elin Marsh</dc:creator>"
         "<cp:lastModifiedBy>Saanvi Iyer</cp:lastModifiedBy>"
         '<dcterms:created xsi:type="dcterms:W3CDTF">2026-11-12T10:00:00Z</dcterms:created>'
@@ -1088,7 +1088,7 @@ def build(out_path):
         "word/commentsExtended.xml": comments_extended_xml(),
         "word/footnotes.xml": notes_xml("footnote", [
             (1, "Kestrel Spit, its dune field and every number in this manuscript are fictional; "
-                "the document was made to demonstrate mauna."),
+                "the document was made to demonstrate wodu."),
         ]),
         "word/endnotes.xml": notes_xml("endnote", [
             (1, "Flight logs and processing reports for each survey are archived with the data set."),

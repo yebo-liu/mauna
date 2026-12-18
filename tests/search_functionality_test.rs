@@ -1,7 +1,7 @@
-use mauna::document::{load_document, search_document, ImageOptions};
 use std::path::Path;
+use wodu::document::{load_document, search_document, ImageOptions};
 
-async fn load_test_document() -> mauna::document::Document {
+async fn load_test_document() -> wodu::document::Document {
     let path = Path::new("tests/fixtures/comprehensive.docx").to_path_buf();
     tokio::task::spawn_blocking(move || load_document(&path, ImageOptions::default()))
         .await

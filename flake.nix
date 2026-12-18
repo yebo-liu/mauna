@@ -1,5 +1,5 @@
 {
-  description = "mauna - a quiet reader for Word documents in the terminal";
+  description = "wodu - a quiet reader for Word documents in the terminal";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -29,8 +29,8 @@
           cargo = rustToolchain;
           rustc = rustToolchain;
         };
-        mauna = rustPlatform.buildRustPackage rec {
-          pname = "mauna";
+        wodu = rustPlatform.buildRustPackage rec {
+          pname = "wodu";
           version = "0.3.0";
 
           src = ./.;
@@ -47,7 +47,7 @@
 
           meta = with pkgs.lib; {
             description = "A quiet reader for Word documents and Markdown in the terminal";
-            homepage = "https://github.com/yebo-liu/mauna";
+            homepage = "https://github.com/yebo-liu/wodu";
             license = licenses.mit;
             maintainers = [ ]; 
             platforms = platforms.all;
@@ -57,8 +57,8 @@
       in
       {
         # Default package
-        packages.default = mauna;
-        packages.mauna = mauna;
+        packages.default = wodu;
+        packages.wodu = wodu;
 
         # Development shell
         devShells.default = pkgs.mkShell {
@@ -92,7 +92,7 @@
           
           # Development shell hook
           shellHook = ''
-            echo "❄️ Welcome to the mauna Nix development environment!"
+            echo "❄️ Welcome to the wodu Nix development environment!"
             echo ""
             echo "📋 Dependencies loaded:"
             echo "  - Rust ${rustToolchain.version} with clippy, rustfmt, rust-src"
@@ -103,7 +103,7 @@
             echo ""
             echo "❄️ Nix commands:"
             echo "  nix build                - Build the project"
-            echo "  nix run                  - Run mauna"
+            echo "  nix run                  - Run wodu"
             echo "  nix run . -- --help      - Run with help flag"
             echo "  nix develop              - Enter this dev shell"
             echo "  nix flake check          - Run all checks (fmt, clippy, build)"
@@ -120,7 +120,7 @@
             echo "  cargo clippy             - Run linter"
             echo "  cargo fmt                - Format code"
             echo ""
-            echo "💡 Pro tip: 'nix run github:yebo-liu/mauna -- file.docx' to run from anywhere!"
+            echo "💡 Pro tip: 'nix run github:yebo-liu/wodu -- file.docx' to run from anywhere!"
             echo ""
           '';
         };
@@ -128,12 +128,12 @@
         # Apps for easy running
         apps.default = {
           type = "app";
-          program = "${mauna}/bin/mauna";
+          program = "${wodu}/bin/wodu";
         };
 
         # Checks
         checks = {
-          build = mauna;
+          build = wodu;
           
           # Add format check
           fmt-check = pkgs.runCommand "fmt-check" {

@@ -1,4 +1,4 @@
-/// Unicode safety tests for mauna
+/// Unicode safety tests for wodu
 ///
 /// These tests reproduce the critical Issue #22: Unicode safety bug that causes
 /// runtime panics when searching documents with emojis and special characters.

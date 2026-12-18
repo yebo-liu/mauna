@@ -1,4 +1,4 @@
-//! Reading folders for files mauna can open, on threads of its own.
+//! Reading folders for files wodu can open, on threads of its own.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -136,7 +136,7 @@ mod tests {
 
     impl Folder {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("mauna_{name}_{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("wodu_{name}_{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             Folder(dir)

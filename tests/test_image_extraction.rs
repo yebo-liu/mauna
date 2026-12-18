@@ -1,5 +1,5 @@
-use mauna::image_extractor::ImageExtractor;
 use std::path::Path;
+use wodu::image_extractor::ImageExtractor;
 
 #[test]
 fn test_image_extraction_from_images_docx() {
@@ -37,7 +37,7 @@ fn test_image_extraction_from_images_docx() {
 
 #[test]
 fn test_terminal_image_capabilities() {
-    use mauna::terminal_image::{TerminalImageRenderer, TerminalImageSupport};
+    use wodu::terminal_image::{TerminalImageRenderer, TerminalImageSupport};
 
     // Test that we can create renderers with specific support
     let kitty_renderer = TerminalImageRenderer::with_support(TerminalImageSupport::Kitty);

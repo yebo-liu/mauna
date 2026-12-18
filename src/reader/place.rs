@@ -1,5 +1,5 @@
 //! Saved places that survive edits. Blocks are numbered, and a paragraph
-//! added while mauna is closed shifts the numbers; so each saved place keeps
+//! added while wodu is closed shifts the numbers; so each saved place keeps
 //! a little of its block's text, and is found again by it.
 
 use crate::layout::{Block, DocLayout};

@@ -23,7 +23,7 @@ pub struct Folder(pub PathBuf);
 
 impl Folder {
     pub fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("mauna_{name}_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("wodu_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // Temporary folders are links on macOS. (Windows writes canonical
@@ -55,7 +55,7 @@ struct Screen {
 
 impl Screen {
     fn sized(width: u16, height: u16) -> Self {
-        let cli = Cli::parse_from(["mauna"]);
+        let cli = Cli::parse_from(["wodu"]);
         let mut app = App::new(&cli, &Config::default());
         // Nothing of the person running the tests is read or written.
         app.persist = false;
@@ -89,7 +89,7 @@ impl Screen {
         self.terminal.draw(|f| draw::draw(f, app)).unwrap();
     }
 
-    /// Type `keys`; true when mauna would quit. `\r` is Enter, `\x1b` Esc.
+    /// Type `keys`; true when wodu would quit. `\r` is Enter, `\x1b` Esc.
     fn keys(&mut self, keys: &str) -> bool {
         for c in keys.chars() {
             let code = match c {
@@ -548,7 +548,7 @@ impl Screen {
         self.draw();
     }
 
-    /// Let mauna look at the file twice, as it does within two seconds.
+    /// Let wodu look at the file twice, as it does within two seconds.
     fn look_twice(&mut self) {
         for _ in 0..2 {
             self.app.looked_at = Instant::now() - super::LOOK_EVERY;

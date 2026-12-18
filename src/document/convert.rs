@@ -59,7 +59,7 @@ impl Drop for Converted {
     }
 }
 
-/// The converters mauna knows, best first.
+/// The converters wodu knows, best first.
 #[derive(Debug, Clone, PartialEq)]
 enum Converter {
     LibreOffice(PathBuf),
@@ -81,10 +81,8 @@ fn on_path(names: &[&str]) -> Option<PathBuf> {
 
 fn converters() -> Vec<Converter> {
     let mut found = Vec::new();
-    // MAUNA_SOFFICE (or the older DOXX_SOFFICE) points at LibreOffice when it
-    // is somewhere unusual.
-    let soffice = std::env::var_os("MAUNA_SOFFICE")
-        .or_else(|| std::env::var_os("DOXX_SOFFICE"))
+    // WODU_SOFFICE points at LibreOffice when it is somewhere unusual.
+    let soffice = crate::config::env_var("SOFFICE")
         .map(PathBuf::from)
         .filter(|p| p.is_file())
         .or_else(|| on_path(&["soffice", "libreoffice", "soffice.exe"]))
@@ -113,7 +111,7 @@ fn work_dir() -> Result<PathBuf> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or_default();
-    let dir = std::env::temp_dir().join(format!("mauna-doc-{}-{stamp}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("wodu-doc-{}-{stamp}", std::process::id()));
     fs::create_dir_all(&dir)?;
     Ok(dir)
 }
@@ -180,7 +178,7 @@ pub fn to_docx(input: &Path) -> Result<Converted> {
     let converters = converters();
     if converters.is_empty() {
         bail!(
-            "{} is a Word 97-2003 document (.doc). mauna reads it by converting it \
+            "{} is a Word 97-2003 document (.doc). wodu reads it by converting it \
              to .docx, which needs LibreOffice (https://www.libreoffice.org; \
              `brew install --cask libreoffice` on macOS). Or save it as .docx in Word.",
             input.display()

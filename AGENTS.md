@@ -1,8 +1,8 @@
-# mauna: AI Agent Development Guide
+# wodu: AI Agent Development Guide
 
 @../CLAUDE.md
 
-mauna is a terminal reader for Word documents (.docx) and Markdown, built with Rust. It provides rich text rendering, equation support (LaTeX), tables, search, navigation, and multiple export formats (Markdown, CSV, JSON, ANSI, text).
+wodu is a terminal reader for Word documents (.docx) and Markdown, built with Rust. It provides rich text rendering, equation support (LaTeX), tables, search, navigation, and multiple export formats (Markdown, CSV, JSON, ANSI, text).
 
 ## Quick Start
 
@@ -19,7 +19,7 @@ cargo run -- tests/fixtures/comprehensive.docx --export ansi
 src/
 ├── main.rs              # CLI entry point (clap)
 ├── lib.rs               # Library root
-├── config.rs            # Config file loading (~/.config/mauna/config.toml)
+├── config.rs            # Config file loading (~/.config/wodu/config.toml)
 ├── state.rs             # App state
 ├── ui/                  # TUI (ratatui): app and event loop, tabs, opening files, finder, pickers
 ├── finder/              # Reading folders and ranking files for the finder (no drawing)
@@ -35,7 +35,7 @@ src/
     ├── loader.rs        # Parsing orchestrator (Word)
     ├── markdown/        # Markdown (comrak) to the same Document; links and vaults
     ├── highlight.rs     # What source code is, for its colours (syntect)
-    ├── formats.rs       # The extensions mauna opens
+    ├── formats.rs       # The extensions wodu opens
     ├── query.rs         # Search and outline
     └── parsing/         # Specialized parsers (headings, lists, tables, equations, formatting, numbering)
 ```

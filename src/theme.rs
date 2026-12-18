@@ -1,4 +1,4 @@
-//! Light or dark terminal: the few colours mauna paints behind text (status
+//! Light or dark terminal: the few colours wodu paints behind text (status
 //! bar, selected list entries, search matches, commented text) must suit
 //! the terminal's background, or dark text lands on a dark fill.
 

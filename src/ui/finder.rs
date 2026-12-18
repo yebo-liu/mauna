@@ -28,7 +28,7 @@ const SORT_EVERY: Duration = Duration::from_millis(120);
 /// Where the finder looks.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Scope {
-    /// The `[library]` folders; without any, the folder mauna started in.
+    /// The `[library]` folders; without any, the folder wodu started in.
     Library,
     Folder(PathBuf),
 }

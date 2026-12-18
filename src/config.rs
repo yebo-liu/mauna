@@ -5,12 +5,21 @@ use std::path::PathBuf;
 
 use crate::keymap::{Action, KeyBinding, Keymap, KeymapPreset};
 
-/// mauna's folder in `config_dir`. mauna was called doxx: the first time,
-/// doxx's folder (settings, saved reading positions) is copied across.
+/// What wodu was called before, the latest name first.
+const FORMER_NAMES: [&str; 2] = ["mauna", "doxx"];
+
+/// wodu's folder in `config_dir`. The first time, the folder it had under its
+/// last name (settings, saved reading positions) is copied across.
 pub fn app_dir(config_dir: &std::path::Path) -> PathBuf {
-    let dir = config_dir.join("mauna");
-    let old = config_dir.join("doxx");
-    if !dir.exists() && old.is_dir() && std::fs::create_dir_all(&dir).is_ok() {
+    let dir = config_dir.join("wodu");
+    if dir.exists() {
+        return dir;
+    }
+    let old = FORMER_NAMES
+        .iter()
+        .map(|name| config_dir.join(name))
+        .find(|old| old.is_dir());
+    if let Some(old) = old.filter(|_| std::fs::create_dir_all(&dir).is_ok()) {
         if let Ok(entries) = std::fs::read_dir(&old) {
             for entry in entries.flatten() {
                 let path = entry.path();
@@ -21,6 +30,13 @@ pub fn app_dir(config_dir: &std::path::Path) -> PathBuf {
         }
     }
     dir
+}
+
+/// The environment variable `WODU_{name}`, or the same under a former name.
+pub fn env_var(name: &str) -> Option<std::ffi::OsString> {
+    ["WODU", "MAUNA", "DOXX"]
+        .iter()
+        .find_map(|app| std::env::var_os(format!("{app}_{name}")))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -230,8 +246,8 @@ impl Config {
                 (Ok(key), Ok(action)) => {
                     out.insert(key, action);
                 }
-                (Err(e), _) => eprintln!("mauna config: invalid key {:?}: {e}", key_str),
-                (_, Err(e)) => eprintln!("mauna config: invalid action {:?}: {e}", action_str),
+                (Err(e), _) => eprintln!("wodu config: invalid key {:?}: {e}", key_str),
+                (_, Err(e)) => eprintln!("wodu config: invalid action {:?}: {e}", action_str),
             }
         }
         out
@@ -265,21 +281,44 @@ impl Config {
 #[cfg(test)]
 mod tests {
 
-    #[test]
-    fn doxx_settings_move_to_mauna_once() {
-        let base = std::env::temp_dir().join(format!("mauna-migrate-{}", std::process::id()));
+    /// An empty settings folder to try a move in.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let base = std::env::temp_dir().join(format!("wodu-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(base.join("doxx")).unwrap();
-        std::fs::write(base.join("doxx").join("config.toml"), "[display]\n").unwrap();
+        std::fs::create_dir_all(&base).unwrap();
+        base
+    }
+
+    #[test]
+    fn settings_move_from_the_old_name_once() {
+        for old in ["mauna", "doxx"] {
+            let base = scratch(&format!("from-{old}"));
+            std::fs::create_dir_all(base.join(old)).unwrap();
+            std::fs::write(base.join(old).join("config.toml"), "[display]\n").unwrap();
+            let dir = super::app_dir(&base);
+            assert_eq!(dir, base.join("wodu"));
+            assert!(dir.join("config.toml").exists());
+            // Later changes to the old folder are left alone.
+            std::fs::write(base.join(old).join("state.json"), "{}").unwrap();
+            super::app_dir(&base);
+            assert!(!dir.join("state.json").exists());
+            std::fs::remove_dir_all(&base).unwrap();
+        }
+    }
+
+    #[test]
+    fn settings_come_from_the_latest_name() {
+        let base = scratch("latest");
+        for old in ["doxx", "mauna"] {
+            std::fs::create_dir_all(base.join(old)).unwrap();
+            std::fs::write(base.join(old).join("config.toml"), old).unwrap();
+        }
         let dir = super::app_dir(&base);
-        assert_eq!(dir, base.join("mauna"));
-        assert!(dir.join("config.toml").exists());
-        // Later changes to the old folder are left alone.
-        std::fs::write(base.join("doxx").join("state.json"), "{}").unwrap();
-        super::app_dir(&base);
-        assert!(!dir.join("state.json").exists());
+        let kept = std::fs::read_to_string(dir.join("config.toml")).unwrap();
+        assert_eq!(kept, "mauna");
         std::fs::remove_dir_all(&base).unwrap();
     }
+
     use super::*;
     use crate::keymap::KeyBinding;
 

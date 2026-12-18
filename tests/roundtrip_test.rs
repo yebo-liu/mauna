@@ -1,25 +1,25 @@
-/// Round-trip test: comprehensive.md → pandoc → comprehensive.docx → mauna markdown export
+/// Round-trip test: comprehensive.md → pandoc → comprehensive.docx → wodu markdown export
 ///
-/// comprehensive.md is the canonical source document. This test verifies that mauna's
+/// comprehensive.md is the canonical source document. This test verifies that wodu's
 /// markdown exporter preserves the content and formatting from the pandoc-generated docx.
 /// It serves as a regression guard: changes to the markdown exporter that drop content
 /// or break formatting will fail here.
 ///
 /// Notes on known non-round-trippable aspects (not tested here):
-/// - Heading auto-numbers: mauna adds section numbers (1, 1.1) when it detects hierarchy
-/// - List detection: pandoc list items are parsed as paragraphs by mauna
+/// - Heading auto-numbers: wodu adds section numbers (1, 1.1) when it detects hierarchy
+/// - List detection: pandoc list items are parsed as paragraphs by wodu
 /// - Underline: not emitted by the markdown exporter
 use std::process::Command;
 
 fn export_comprehensive_markdown() -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_mauna"))
+    let output = Command::new(env!("CARGO_BIN_EXE_wodu"))
         .args(["tests/fixtures/comprehensive.docx", "--export", "markdown"])
         .output()
-        .expect("Failed to run mauna");
+        .expect("Failed to run wodu");
 
     assert!(
         output.status.success(),
-        "mauna exited with error: {}",
+        "wodu exited with error: {}",
         String::from_utf8_lossy(&output.stderr)
     );
 

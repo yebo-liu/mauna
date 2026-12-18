@@ -1,6 +1,6 @@
 # Test Fixtures
 
-Five fixture files covering all mauna features. Three are generated (reproducible), two are kept as-is.
+Five fixture files covering all wodu features. Three are generated (reproducible), two are kept as-is.
 
 ## Fixture inventory
 

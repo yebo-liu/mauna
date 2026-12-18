@@ -10,7 +10,7 @@ Each STEP is a space-separated list of keys, sent one by one with --delay
 between them. A key is a name from KEYS below (ESC ENTER SPACE TAB S-TAB BS
 UP PGDN F1 C-n M-x ...), SLEEP:1.5 to pause, or literal text typed as is.
 --home sets HOME, so the app reads e.g. $HOME/Library/Application Support/
-mauna/config.toml (macOS) or $HOME/.config/mauna/config.toml (Linux) and keeps
+wodu/config.toml (macOS) or $HOME/.config/wodu/config.toml (Linux) and keeps
 its saved state out of the real one. --dump prints the screen as text.
 """
 import argparse, fcntl, os, pty, select, shlex, signal, struct, sys, termios, time  # noqa: E401
@@ -103,7 +103,9 @@ class Term(pyte.Screen):
         super().select_graphic_rendition(*out)
 
 
-def run(a):
+def run(a, seen=None, pressed=None):
+    """Play a.steps and return the last screen. `seen(screen)` is called when
+    the screen may have changed, `pressed(step)` before each step."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(
         ('TERM_PROGRAM', 'KITTY', 'ITERM', 'WEZTERM', 'GHOSTTY', 'TMUX', 'LC_TERMINAL', 'VTE'))}
     if a.home:
@@ -111,7 +113,7 @@ def run(a):
         for k in ('XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME'):
             env.pop(k, None)
     env.update(TERM='xterm-256color', COLORTERM='truecolor', COLUMNS=str(a.cols), LINES=str(a.rows))
-    argv = [a.bin, a.doc] + shlex.split(a.args)
+    argv = [a.bin] + ([a.doc] if a.doc else []) + shlex.split(a.args)
     pid, fd = pty.fork()
     if pid == 0:
         try:
@@ -130,9 +132,13 @@ def run(a):
                     stream.feed(os.read(fd, 65536) or b'')
                 except OSError:  # EIO: the app has exited
                     return
+                if seen:
+                    seen(screen)
 
     pump(a.wait)
     for step in a.steps:
+        if pressed:
+            pressed(step)
         for k in step.split():
             if k.startswith('SLEEP:'):
                 pump(float(k[6:]))

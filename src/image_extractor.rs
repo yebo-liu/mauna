@@ -236,11 +236,11 @@ impl ImageExtractor {
     }
 }
 
-/// This process's folder for extracted figures, so two mauna windows never
+/// This process's folder for extracted figures, so two wodu windows never
 /// overwrite each other's files. Each extractor has its own folder inside.
 pub fn run_dir() -> PathBuf {
     std::env::temp_dir()
-        .join("mauna_images")
+        .join("wodu_images")
         .join(std::process::id().to_string())
 }
 

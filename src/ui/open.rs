@@ -131,7 +131,7 @@ impl App {
             };
             // A panic in a parser must not leave the file loading for ever.
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(load))
-                .unwrap_or_else(|_| Err(anyhow::anyhow!("mauna could not read this file")));
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("wodu could not read this file")));
             let _ = send.send(Loaded {
                 path,
                 stamp,

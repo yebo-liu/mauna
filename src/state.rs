@@ -186,7 +186,7 @@ impl StateManager {
 
         let contents = serde_json::to_string_pretty(self).context("Failed to serialize state")?;
 
-        // Written beside and moved into place: another mauna never reads half
+        // Written beside and moved into place: another wodu never reads half
         // a file.
         let beside = state_path.with_extension(format!("json.{}", std::process::id()));
         fs::write(&beside, contents).context("Failed to write state file")?;
@@ -248,9 +248,9 @@ impl StateManager {
     /// Get the platform-specific state file path
     ///
     /// Returns:
-    /// - macOS: ~/Library/Application Support/mauna/state.json
-    /// - Linux: ~/.config/mauna/state.json
-    /// - Windows: %APPDATA%\mauna\state.json
+    /// - macOS: ~/Library/Application Support/wodu/state.json
+    /// - Linux: ~/.config/wodu/state.json
+    /// - Windows: %APPDATA%\wodu\state.json
     fn state_file_path() -> Result<PathBuf> {
         let config_dir = dirs::config_dir().context("Failed to determine config directory")?;
 
@@ -447,6 +447,6 @@ mod tests {
         let path = StateManager::state_file_path();
         assert!(path.is_ok());
         let path = path.unwrap();
-        assert!(path.ends_with("mauna/state.json") || path.ends_with("mauna\\state.json"));
+        assert!(path.ends_with("wodu/state.json") || path.ends_with("wodu\\state.json"));
     }
 }

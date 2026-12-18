@@ -1,4 +1,4 @@
-//! The files mauna can open, by extension. The loader and the file finder
+//! The files wodu can open, by extension. The loader and the file finder
 //! both ask here, so a new format shows up in the finder by itself.
 
 use std::path::Path;
@@ -20,7 +20,7 @@ fn has_extension(path: &Path, extensions: &[&str]) -> bool {
         .is_some_and(|e| extensions.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
-/// Whether mauna opens files named like `path`. Word's lock files
+/// Whether wodu opens files named like `path`. Word's lock files
 /// (`~$paper.docx`) are not documents.
 pub fn is_readable(path: &Path) -> bool {
     if path

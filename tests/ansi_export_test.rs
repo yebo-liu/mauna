@@ -1,4 +1,4 @@
-use mauna::{
+use wodu::{
     ansi::{export_to_ansi_with_options, AnsiOptions},
     document::{Document, DocumentElement, FormattedRun, TextFormatting},
     ColorDepth,
@@ -137,7 +137,7 @@ fn test_ansi_export_tables() {
 // Helper functions to create test documents
 
 fn create_test_document() -> Document {
-    use mauna::document::DocumentMetadata;
+    use wodu::document::DocumentMetadata;
 
     Document {
         title: "Test Document".to_string(),
@@ -166,7 +166,7 @@ fn create_test_document() -> Document {
 }
 
 fn create_formatted_document() -> Document {
-    use mauna::document::DocumentMetadata;
+    use wodu::document::DocumentMetadata;
 
     let bold_formatting = TextFormatting {
         bold: true,
@@ -232,7 +232,7 @@ fn create_formatted_document() -> Document {
 }
 
 fn create_colored_document() -> Document {
-    use mauna::document::DocumentMetadata;
+    use wodu::document::DocumentMetadata;
 
     let red_formatting = TextFormatting {
         color: Some("#FF0000".to_string()),
@@ -278,7 +278,7 @@ fn create_colored_document() -> Document {
 }
 
 fn create_list_document() -> Document {
-    use mauna::document::{DocumentMetadata, ListItem};
+    use wodu::document::{DocumentMetadata, ListItem};
 
     Document {
         title: "List Document".to_string(),
@@ -346,7 +346,7 @@ fn create_list_document() -> Document {
 }
 
 fn create_table_document() -> Document {
-    use mauna::document::{
+    use wodu::document::{
         CellDataType, DocumentMetadata, TableCell, TableData, TableMetadata, TextAlignment,
     };
 

@@ -23,7 +23,7 @@ pub struct Entry {
     pub name: String,
     /// The folder as shown, without a slash at the end.
     pub folder: String,
-    /// How much it is read in mauna, often and lately together: about 1 for
+    /// How much it is read in wodu, often and lately together: about 1 for
     /// once today, 0 for never (see `state::Use`).
     pub used: f32,
     /// When it was last changed.

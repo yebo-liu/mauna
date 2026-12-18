@@ -300,7 +300,7 @@ pub(super) mod tests {
 
     impl Folder {
         pub fn new(name: &str, files: &[&str]) -> Self {
-            let dir = std::env::temp_dir().join(format!("mauna_{name}_{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("wodu_{name}_{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             for file in files {
                 let path = dir.join(file);

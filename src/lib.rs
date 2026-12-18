@@ -1,4 +1,4 @@
-//! mauna: Terminal reader for Word documents and Markdown
+//! wodu: Terminal reader for Word documents and Markdown
 //!
 //! This library provides functionality for parsing Microsoft Word documents and Markdown
 //! and displaying them in terminal environments with rich formatting support.

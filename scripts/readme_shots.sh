@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # Take the README's pictures again, from the invented documents in assets/.
-#   ./scripts/readme_shots.sh        needs uv, and a release build
+#   ./scripts/readme_shots.sh        needs uv, ffmpeg and a release build
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bin=$PWD/target/release/mauna
+bin=$PWD/target/release/wodu
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # A home of its own: nothing of yours is read or shown.
-mkdir -p "$work/Papers/Kestrel" "$work/Library/Application Support/mauna" "$work/.config/mauna"
+mkdir -p "$work/Papers/Kestrel" "$work/Library/Application Support/wodu" "$work/.config/wodu"
 cp -R assets/demo-notes "$work/Notes"
 cp assets/demo-manuscript.docx "$work/Papers/Kestrel/dune-migration-v3.docx"
 for name in dune-migration-v2 response-to-reviewers cover-letter; do
   cp tests/fixtures/minimal.docx "$work/Papers/Kestrel/$name.docx"
 done
-tee "$work/Library/Application Support/mauna/config.toml" >"$work/.config/mauna/config.toml" <<'TOML'
+tee "$work/Library/Application Support/wodu/config.toml" >"$work/.config/wodu/config.toml" <<'TOML'
 [display]
 background = "dark"
 smooth_scroll = false
@@ -33,8 +33,8 @@ shot() { # picture, columns, rows, title, document, keys...
 paper="$work/Papers/Kestrel/dune-migration-v3.docx"
 note="$work/Notes/Kestrel Spit.md"
 
-shot review.png 146 36 "mauna dune-migration-v3.docx" "$paper" "o" "ENTER" "R" "]c"
-shot note.png 100 40 "mauna 'Kestrel Spit.md'" "$note"
+shot review.png 146 36 "wodu dune-migration-v3.docx" "$paper" "o" "ENTER" "R" "]c"
+shot note.png 100 40 "wodu 'Kestrel Spit.md'" "$note"
 shot finder.png 100 26 "Space f f" "$note" "SPACE f f" "SLEEP:1" "kes SPACE let"
 shot tabs.png 100 26 "Space ," "$note" \
   ":e SPACE ${paper// /\\ } ENTER" "SLEEP:2" "]s ]s" ":e SPACE $work/Notes/Survey SPACE checklist.md ENTER" \
@@ -42,3 +42,11 @@ shot tabs.png 100 26 "Space ," "$note" \
 shot citation.png 100 32 "Enter on a citation" "$paper" "]r ]r" "ENTER"
 args="--images" shot figure.png 100 38 "]f" "$paper" "]f"
 shot help.png 104 35 "?" "$paper" "?"
+
+# The tour at the top of the README.
+for dir in "$work/Library/Application Support/wodu" "$work/.config/wodu"; do
+  rm -f "$dir/state.json"
+  sed -i.bak 's/smooth_scroll = false/smooth_scroll = true/' "$dir/config.toml"
+done
+PYTHONDONTWRITEBYTECODE=1 uv run -q --with pyte --with pillow python3 scripts/demo_gif.py \
+  --out assets/demo.gif --home "$work" "$bin"

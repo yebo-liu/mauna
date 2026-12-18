@@ -1,5 +1,5 @@
 //! Which-key tables: what may follow each pending prefix, in plain words.
-//! The keys follow Zotero Vim Plus; mauna's own groups use keys it leaves free.
+//! The keys follow Zotero Vim Plus; wodu's own groups use keys it leaves free.
 
 use super::{KeyMode, PendingKind};
 

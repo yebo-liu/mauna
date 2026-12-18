@@ -1,23 +1,23 @@
-# mauna
+# wodu
 
-[![Release](https://img.shields.io/github/v/release/yebo-liu/mauna?style=for-the-badge)](https://github.com/yebo-liu/mauna/releases)
+[![Release](https://img.shields.io/github/v/release/yebo-liu/wodu?style=for-the-badge)](https://github.com/yebo-liu/wodu/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-%232196F3.svg?style=for-the-badge)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.89%2B-%23D34516.svg?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 
 **A quiet reader for Word documents and Markdown notes, in the terminal.**
 
-*मौन (mauna): the silence of a sage.* Open a manuscript and read it: tracked changes, comments, figures and citations included, without opening Word. Open a note and follow its links to the next one. Every document has the same keys, those of Vim and of [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus).
+*我读 (wǒ dú): I read.* Open a manuscript and read it: tracked changes, comments, figures and citations included, without opening Word. Open a note and follow its links to the next one. Every document has the same keys, those of Vim and of [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus).
 
 <div align="center">
-  <img src="assets/review.png" alt="A manuscript in mauna: the outline on the left, the text with tracked changes, a commented citation and coloured citations in the middle, and the review sidebar with a comment thread on the right" width="900">
+  <img src="assets/demo.gif" alt="A tour of wodu: finding a manuscript by a few letters, its changes, comments, citations and figures, then a Markdown note in a second tab" width="900">
 </div>
 
-## Why mauna
+## Why wodu
 
 - **It reads what a manuscript holds.** Tracked changes as markup, final or original; comment threads; footnotes; equations; figures drawn in the terminal; tables whose long cells wrap.
 - **Citations lead somewhere.** `Enter` on a citation shows the full reference, `gd` finds it in the reference list, and `gz` shows the work in your own Zotero library. Citations typed as plain text work too, and those missing from the reference list are found for you.
 - **Notes read as they do in Obsidian.** Properties, callouts, checkboxes, `[[links]]`, coloured code and `[@citekeys]`.
-- **The next document is a few letters away.** `Space f f` finds any file in your folders, the ones you use most first. Documents open in tabs, and mauna remembers your place in each.
+- **The next document is a few letters away.** `Space f f` finds any file in your folders, the ones you use most first. Documents open in tabs, and wodu remembers your place in each.
 - **It stays out of the way.** No cursor while reading, nothing that moves by itself, nothing fetched from the web. It only reads: your files are never changed.
 
 ## Install
@@ -25,39 +25,39 @@
 **macOS and Linux**, with Homebrew:
 
 ```bash
-brew install yebo-liu/tap/mauna
+brew install yebo-liu/tap/wodu
 ```
 
 or with the installer script:
 
 ```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/yebo-liu/mauna/releases/latest/download/mauna-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/yebo-liu/wodu/releases/latest/download/wodu-installer.sh | sh
 ```
 
 **Windows**, in PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/yebo-liu/mauna/releases/latest/download/mauna-installer.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/yebo-liu/wodu/releases/latest/download/wodu-installer.ps1 | iex"
 ```
 
 **From source**, with Rust 1.89 or later:
 
 ```bash
-cargo install --git https://github.com/yebo-liu/mauna --locked
+cargo install --git https://github.com/yebo-liu/wodu --locked
 ```
 
-Ready-made binaries are on the [releases page](https://github.com/yebo-liu/mauna/releases). On Linux you also need `libxcb`, for the clipboard.
+Ready-made binaries are on the [releases page](https://github.com/yebo-liu/wodu/releases). On Linux you also need `libxcb`, for the clipboard.
 
 Two programs are used when you have them: [Zotero](https://www.zotero.org) 7 or later, to look up cited works, and [LibreOffice](https://www.libreoffice.org), to read old `.doc` files with their tables and pictures.
 
-Coming from doxx? mauna copies your settings and reading positions the first time it runs.
+Coming from mauna, as wodu was called for a day, or from doxx? wodu copies your settings and reading positions the first time it runs.
 
 ## Start reading
 
 ```bash
-mauna manuscript.docx            # one document
-mauna draft.docx notes.md        # each in a tab
-mauna                            # find one by name
+wodu manuscript.docx            # one document
+wodu draft.docx notes.md        # each in a tab
+wodu                            # find one by name
 ```
 
 | Press | To |
@@ -74,6 +74,10 @@ mauna                            # find one by name
 | `q` | Close. Next time the document opens where you left it |
 
 ## Word manuscripts
+
+<div align="center">
+  <img src="assets/review.png" alt="A manuscript in wodu: the outline on the left, the text with tracked changes, a commented citation and coloured citations in the middle, and the review sidebar with a comment thread on the right" width="900">
+</div>
 
 Documents with tracked changes open in Markup: insertions in green, deletions in red, commented text on yellow. `Space r r` switches to the final text and the original. `R` opens the review sidebar, which lists the comments, changes, citations and notes and follows your reading.
 
@@ -105,22 +109,22 @@ Documents with tracked changes open in Markup: insertions in green, deletions in
 
 In a manuscript whose citations were flattened to text, `(Smith et al., 2020; Jones and Lee, 2019a)` is linked to the list under a heading such as "References", and a work the list lacks is marked as not found.
 
-**Old `.doc` files** are converted in a temporary folder by LibreOffice. Without it, macOS's `textutil` is used, which keeps the text, headings and lists but not tables or pictures, and mauna says so. Set `MAUNA_SOFFICE` if `soffice` is somewhere unusual.
+**Old `.doc` files** are converted in a temporary folder by LibreOffice. Without it, macOS's `textutil` is used, which keeps the text, headings and lists but not tables or pictures, and wodu says so. Set `WODU_SOFFICE` if `soffice` is somewhere unusual.
 
 ## Markdown notes
 
 <div align="center">
-  <img src="assets/note.png" alt="An Obsidian note in mauna: closed properties, links, a citekey, a warning callout, a closed callout, checkboxes, a highlight, coloured Python and a table with a wrapped cell" width="720">
+  <img src="assets/note.png" alt="An Obsidian note in wodu: closed properties, links, a citekey, a warning callout, a closed callout, checkboxes, a highlight, coloured Python and a table with a wrapped cell" width="720">
 </div>
 
-mauna reads standard Markdown with tables, footnotes and task lists, and what Obsidian adds to it:
+wodu reads standard Markdown with tables, footnotes and task lists, and what Obsidian adds to it:
 
-| In the file | In mauna |
+| In the file | In wodu |
 |-------------|----------|
 | Properties (front matter) | One closed line at the top; `Enter` or `zo` opens it |
 | `> [!note] Title`, `> [!tip]-` | A callout in its colour; with `-` it starts closed. `<details>` too |
 | `[[note]]`, `[[note#heading]]`, `[[note#^block]]`, `[words](other.md)` | A link: `]u` or `f`, then `Enter`. It opens in the same tab and `Ctrl-o` comes back. A link to a note that does not exist is grey |
-| `![[picture.png]]`, `![words](picture.png)`, `\|300` | The picture, no larger than it is. Pictures on the web are links: mauna fetches nothing |
+| `![[picture.png]]`, `![words](picture.png)`, `\|300` | The picture, no larger than it is. Pictures on the web are links: wodu fetches nothing |
 | `[@smith2020, p. 4]`, `@smith2020` | A citation: `]r`, `Enter` and `gz` ask Better BibTeX in the running Zotero for the work, `Space y y` copies the key |
 | ```` ```python ```` | Code in colour, long lines wrapped with `↪` |
 | `$x^2$`, `$$…$$` | LaTeX, as Word's equations |
@@ -154,7 +158,7 @@ A file that another program changes, Markdown or Word, is read again within abou
 | `q`, `Space q`, `Space b d`, `:q` | Close the tab; on the last one, quit |
 | `:qa` | Quit with every tab |
 
-The finder matches as [fzf](https://github.com/junegunn/fzf) does: type letters of the name in order (`geodyn plu` finds `geodynamics-of-plumes.docx`), words in any order, or a folder's name. `'word` must match exactly, `!word` must not match, `^` and `$` mark the start and end (`.docx$`). Files you read often and lately come first: each opening counts, and counts half as much after a week. `mauna` without a file opens it, and `mauna folder` opens it on that folder.
+The finder matches as [fzf](https://github.com/junegunn/fzf) does: type letters of the name in order (`geodyn plu` finds `geodynamics-of-plumes.docx`), words in any order, or a folder's name. `'word` must match exactly, `!word` must not match, `^` and `$` mark the start and end (`.docx$`). Files you read often and lately come first: each opening counts, and counts half as much after a week. `wodu` without a file opens it, and `wodu folder` opens it on that folder.
 
 Tell it where your documents are in the [settings file](#settings):
 
@@ -164,11 +168,11 @@ folders = ["~/Papers", "~/Projects"]   # searched with every folder inside
 ignore = ["old", "backup"]             # names of folders and files to leave out
 ```
 
-Without `[library]` it searches the folder you started mauna in. Hidden folders, `node_modules` and `target` are left out, and so is what a `.ignore` file lists; `.gitignore` is not followed.
+Without `[library]` it searches the folder you started wodu in. Hidden folders, `node_modules` and `target` are left out, and so is what a `.ignore` file lists; `.gitignore` is not followed.
 
 ## Keys
 
-mauna reads with the keys of [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus), the plugin that gives Zotero's PDF reader Vim keys, so one set works in both. What only mauna does sits on keys the plugin leaves free, after [LazyVim](https://www.lazyvim.org) where it has a key for the job. Most keys take a count: `5j`, `3l`, `2]a`.
+wodu reads with the keys of [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus), the plugin that gives Zotero's PDF reader Vim keys, so one set works in both. What only wodu does sits on keys the plugin leaves free, after [LazyVim](https://www.lazyvim.org) where it has a key for the job. Most keys take a count: `5j`, `3l`, `2]a`.
 
 <div align="center">
   <img src="assets/help.png" alt="The page of every key, opened with ?" width="720">
@@ -304,15 +308,15 @@ Footnotes and endnotes appear as superscript numbers and are listed at the end o
 
 ## Settings
 
-mauna works without any settings. To change something, make a config file here:
+wodu works without any settings. To change something, make a config file here:
 
 | Platform | Path |
 |----------|------|
-| macOS | `~/Library/Application Support/mauna/config.toml` |
-| Linux | `~/.config/mauna/config.toml` (or `$XDG_CONFIG_HOME/mauna/config.toml`) |
-| Windows | `%APPDATA%\mauna\config.toml` |
+| macOS | `~/Library/Application Support/wodu/config.toml` |
+| Linux | `~/.config/wodu/config.toml` (or `$XDG_CONFIG_HOME/wodu/config.toml`) |
+| Windows | `%APPDATA%\wodu\config.toml` |
 
-`mauna config init` writes a default file and prints its path.
+`wodu config init` writes a default file and prints its path.
 
 ```toml
 [keymap]
@@ -333,11 +337,11 @@ number = false          # line numbers beside the text (:set number, Space u l)
 relative_number = false # numbers counted from the cursor (:set relativenumber, Space u L)
 
 [library]
-folders = []            # where Space f f looks, e.g. ["~/Papers"]; empty: the folder mauna started in
+folders = []            # where Space f f looks, e.g. ["~/Papers"]; empty: the folder wodu started in
 ignore = []             # names of folders and files it leaves out
 ```
 
-mauna remembers, per document, the cursor position, the marks `a`-`z`, closed folds, and recent searches and commands. It finds them again by their text, so they stay in place when you edit the document elsewhere.
+wodu remembers, per document, the cursor position, the marks `a`-`z`, closed folds, and recent searches and commands. It finds them again by their text, so they stay in place when you edit the document elsewhere.
 
 <details>
 <summary><b>Custom key bindings</b></summary>
@@ -355,14 +359,14 @@ Each entry maps a **key string** to an **action name**. A custom binding always 
 - Key strings: a character (`"n"`, `"/"`), a modifier combo (`"ctrl-d"`, `"shift-h"`), or a named key (`"enter"`, `"esc"`, `"backspace"`, `"tab"`, `"up"`, `"down"`, `"left"`, `"right"`, `"pageup"`, `"pagedown"`, `"home"`, `"end"`, `"f1"`, `"f2"`, `"space"`).
 - Actions: `scroll_up`, `scroll_down`, `page_up`, `page_down`, `half_page_up`, `half_page_down`, `goto_start`, `goto_end`, `toggle_outline`, `find_file`, `find_in_folder`, `next_tab`, `previous_tab`, `search`, `search_next`, `search_previous`, `toggle_search_state`, `toggle_help`, `copy`, `outline_select`, `escape`, `search_delete_char`, `search_submit`.
 
-A key or action that can't be parsed is skipped with a warning on stderr (`mauna file.docx 2>/tmp/mauna-config-errors.log` to see it). `mauna config set keymap.preset vim` and `mauna config get keymap.preset` manage the preset from the shell.
+A key or action that can't be parsed is skipped with a warning on stderr (`wodu file.docx 2>/tmp/wodu-config-errors.log` to see it). `wodu config set keymap.preset vim` and `wodu config get keymap.preset` manage the preset from the shell.
 
 </details>
 
 <details>
 <summary><b>The <code>default</code> and <code>less</code> presets</b></summary>
 
-For single-key reading without a cursor, run `mauna config set keymap.preset default` (or `less`).
+For single-key reading without a cursor, run `wodu config set keymap.preset default` (or `less`).
 
 | Key | `default` | `less` changes |
 |-----|-----------|----------------|
@@ -380,12 +384,12 @@ For single-key reading without a cursor, run `mauna config set keymap.preset def
 
 </details>
 
-mauna asks the terminal whether its background is light or dark and picks its fills to suit. If it guesses wrong, set `background`, or press `Space r t`. Colours are on unless `NO_COLOR` is set.
+wodu asks the terminal whether its background is light or dark and picks its fills to suit. If it guesses wrong, set `background`, or press `Space r t`. Colours are on unless `NO_COLOR` is set.
 
 ## Command line
 
 ```bash
-mauna [OPTIONS] [FILE]...
+wodu [OPTIONS] [FILE]...
 ```
 
 | Option | Description |
@@ -404,10 +408,10 @@ mauna [OPTIONS] [FILE]...
 | `--debug-terminal` | Print the terminal's image support and exit |
 
 ```bash
-mauna report.docx --export markdown > report.md      # Markdown
-mauna data.docx --export csv > tables.csv            # every table, as CSV
-mauna paper.docx --export json | jq '.citations'     # citations, comments, changes and notes, as data
-mauna paper.docx --export ansi | less -R             # coloured text in a pager
+wodu report.docx --export markdown > report.md      # Markdown
+wodu data.docx --export csv > tables.csv            # every table, as CSV
+wodu paper.docx --export json | jq '.citations'     # citations, comments, changes and notes, as data
+wodu paper.docx --export ansi | less -R             # coloured text in a pager
 ```
 
 ## Limits
@@ -431,6 +435,6 @@ The documents in the pictures are invented: [`demo-manuscript.docx`](assets/demo
 
 ## Credits
 
-mauna began as a fork of [doxx](https://github.com/bgreenwell/doxx) by [@bgreenwell](https://github.com/bgreenwell), itself inspired by Charm's [Glow](https://github.com/charmbracelet/glow). Thank you both. It is built with [ratatui](https://ratatui.rs), [docx-rs](https://crates.io/crates/docx-rs), [comrak](https://crates.io/crates/comrak), [syntect](https://crates.io/crates/syntect), [nucleo](https://crates.io/crates/nucleo-matcher) and [ratatui-image](https://crates.io/crates/ratatui-image).
+wodu began as a fork of [doxx](https://github.com/bgreenwell/doxx) by [@bgreenwell](https://github.com/bgreenwell), itself inspired by Charm's [Glow](https://github.com/charmbracelet/glow). Thank you both. It is built with [ratatui](https://ratatui.rs), [docx-rs](https://crates.io/crates/docx-rs), [comrak](https://crates.io/crates/comrak), [syntect](https://crates.io/crates/syntect), [nucleo](https://crates.io/crates/nucleo-matcher) and [ratatui-image](https://crates.io/crates/ratatui-image).
 
 [MIT License](LICENSE).

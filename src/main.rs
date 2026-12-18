@@ -2,7 +2,7 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
-use mauna::{ColorDepth, ExportFormat};
+use wodu::{ColorDepth, ExportFormat};
 
 use document::view::{view, with_notes, ViewMode};
 
@@ -26,12 +26,12 @@ mod zotero;
 
 #[derive(Parser)]
 #[command(
-    name = "mauna",
+    name = "wodu",
     version,
     about = "Terminal reader for Word documents and Markdown",
-    long_about = "Read Word documents and Markdown in the terminal: each file in a tab, or `mauna` alone \
-                  (or `mauna FOLDER`) to find one by name",
-    // `mauna config get …`: the command wins over a file called "get".
+    long_about = "Read Word documents and Markdown in the terminal: each file in a tab, or `wodu` alone \
+                  (or `wodu FOLDER`) to find one by name",
+    // `wodu config get …`: the command wins over a file called "get".
     subcommand_precedence_over_arg = true
 )]
 struct Cli {
@@ -172,7 +172,7 @@ async fn main() -> Result<()> {
 
     let cfg = config::Config::load()?;
 
-    // `mauna` alone and `mauna folder` open the file finder.
+    // `wodu` alone and `wodu folder` open the file finder.
     let folder = match &cli.files[..] {
         [] => Some(None),
         [path] if path.is_dir() => Some(Some(path.clone())),
@@ -215,7 +215,7 @@ async fn main() -> Result<()> {
     };
     if cli.export.is_some() {
         if let Some(note) = document::convert::notice(&file_path) {
-            eprintln!("mauna: {note}");
+            eprintln!("wodu: {note}");
         }
     }
 
@@ -322,13 +322,13 @@ mod tests {
     #[test]
     fn config_commands_are_not_files() {
         for args in [
-            &["mauna", "config", "get", "keymap.preset"][..],
-            &["mauna", "get", "keymap.preset"],
+            &["wodu", "config", "get", "keymap.preset"][..],
+            &["wodu", "get", "keymap.preset"],
         ] {
             let cli = Cli::parse_from(args);
             assert!(matches!(cli.config, Some(ConfigCommands::Get { .. })));
         }
-        let cli = Cli::parse_from(["mauna", "a.docx", "b c.docx"]);
+        let cli = Cli::parse_from(["wodu", "a.docx", "b c.docx"]);
         assert!(cli.config.is_none());
         assert_eq!(cli.files.len(), 2);
     }

@@ -1405,40 +1405,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mauna"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "arboard",
- "base64 0.22.1",
- "clap",
- "comrak",
- "crossterm 0.29.0",
- "dirs",
- "docx-rs",
- "ignore",
- "image 0.25.10",
- "nucleo-matcher",
- "once_cell",
- "quick-xml",
- "ratatui",
- "ratatui-image",
- "regex",
- "serde",
- "serde_json",
- "syntect",
- "terminal-colorsaurus",
- "tokio",
- "toml",
- "two-face",
- "unicode-normalization",
- "unicode-segmentation",
- "unicode-width 0.2.0",
- "viuer",
- "zip 2.4.2",
-]
-
-[[package]]
 name = "maybe-rayon"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3183,6 +3149,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6f42320e61fe2cfd34354ecb597f86f413484a798ba44a8ca1165c58d42da6c1"
 dependencies = [
  "bitflags 2.9.1",
+]
+
+[[package]]
+name = "wodu"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "base64 0.22.1",
+ "clap",
+ "comrak",
+ "crossterm 0.29.0",
+ "dirs",
+ "docx-rs",
+ "ignore",
+ "image 0.25.10",
+ "nucleo-matcher",
+ "once_cell",
+ "quick-xml",
+ "ratatui",
+ "ratatui-image",
+ "regex",
+ "serde",
+ "serde_json",
+ "syntect",
+ "terminal-colorsaurus",
+ "tokio",
+ "toml",
+ "two-face",
+ "unicode-normalization",
+ "unicode-segmentation",
+ "unicode-width 0.2.0",
+ "viuer",
+ "zip 2.4.2",
 ]
 
 [[package]]

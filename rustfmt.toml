@@ -1,4 +1,4 @@
-# Rust formatting configuration for mauna
+# Rust formatting configuration for wodu
 # Using only stable features for compatibility
 
 edition = "2021"

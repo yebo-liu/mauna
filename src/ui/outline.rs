@@ -107,7 +107,7 @@ impl App {
     }
 
     /// A key while the outline has the keys; false when it is for the rest
-    /// of mauna (the `Space` menu, the command line, a search, tabs).
+    /// of wodu (the `Space` menu, the command line, a search, tabs).
     pub(super) fn outline_key(&mut self, key: KeyEvent) -> bool {
         let Some(o) = &mut self.tab.outline_bar else {
             return false;

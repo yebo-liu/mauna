@@ -19,7 +19,7 @@ pub(crate) fn validate_docx_file(file_path: &Path) -> Result<()> {
     if !super::formats::EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()) {
         bail!(
             "Invalid file format. Expected a Word document or Markdown (.docx, .doc, .md), got .{}\n\
-            Note: mauna reads no other files (.xlsx, .zip, etc.)",
+            Note: wodu reads no other files (.xlsx, .zip, etc.)",
             extension
         );
     }
@@ -33,7 +33,7 @@ pub(crate) fn validate_docx_file(file_path: &Path) -> Result<()> {
         if archive.by_name("xl/workbook.xml").is_ok() {
             bail!(
                 "This appears to be an Excel file (.xlsx).\n\
-                mauna only supports Word documents (.docx)."
+                wodu only supports Word documents (.docx)."
             );
         }
 

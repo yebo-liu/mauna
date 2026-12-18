@@ -33,7 +33,7 @@ pub fn load(path: &Path, image_options: ImageOptions) -> Result<Document> {
             .stack_size(64 << 20)
             .spawn_scoped(s, || parse(&text, path))?
             .join()
-            .map_err(|_| anyhow::anyhow!("mauna could not read this file"))
+            .map_err(|_| anyhow::anyhow!("wodu could not read this file"))
     })?;
     if matches!(text, std::borrow::Cow::Owned(_)) {
         document.extra.notice = Some("Not all of this file is UTF-8 text".into());
@@ -135,7 +135,7 @@ pub fn parse(text: &str, path: &Path) -> Document {
     document
 }
 
-/// Names of pictures mauna can draw.
+/// Names of pictures wodu can draw.
 fn is_picture(target: &str) -> bool {
     let name = target.split(['?', '#']).next().unwrap_or(target);
     let extension = name.rsplit('.').next().unwrap_or_default();

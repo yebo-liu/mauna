@@ -864,7 +864,7 @@ pub async fn run_viewer(opening: Opening, cli: &Cli, config: &Config) -> Result<
             anyhow::bail!("Please provide a document file to view");
         };
         for note in &failed {
-            eprintln!("mauna: {note}");
+            eprintln!("wodu: {note}");
         }
         let read = |d: &Document| review::derive(d, crate::document::view::ViewMode::Final);
         noninteractive::run_non_interactive(read(&document), cli).await?;
@@ -875,7 +875,7 @@ pub async fn run_viewer(opening: Opening, cli: &Cli, config: &Config) -> Result<
                     noninteractive::run_non_interactive(read(&document), cli).await?;
                 }
                 Err(e) => {
-                    eprintln!("mauna: {}: {e}", path.display());
+                    eprintln!("wodu: {}: {e}", path.display());
                     unread += 1;
                 }
             }

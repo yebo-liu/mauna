@@ -1,17 +1,17 @@
 [package]
-name = "mauna"
+name = "wodu"
 version = "0.3.0"
 edition = "2021"
 rust-version = "1.89"
 description = "A quiet reader for Word documents and Markdown in the terminal, with the keys of Vim and Zotero Vim Plus"
 license = "MIT"
-repository = "https://github.com/yebo-liu/mauna"
-documentation = "https://github.com/yebo-liu/mauna#readme"
+repository = "https://github.com/yebo-liu/wodu"
+documentation = "https://github.com/yebo-liu/wodu#readme"
 readme = "README.md"
 authors = ["Yebo Liu", "Brandon Greenwell <greenwell.brandon@gmail.com>"]
 keywords = ["docx", "markdown", "reader", "vim", "zotero"]
 categories = ["command-line-utilities", "text-processing"]
-default-run = "mauna"
+default-run = "wodu"
 exclude = [
     "CLAUDE.md",
     "assets/",
@@ -25,7 +25,7 @@ exclude = [
 ]
 
 [lib]
-name = "mauna"
+name = "wodu"
 crate-type = ["rlib"]
 
 [dependencies]

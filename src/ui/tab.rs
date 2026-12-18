@@ -57,7 +57,7 @@ pub struct DocTab {
     pub(super) startup: Option<Startup>,
     /// The review mode or a setting changed: rebuild the layout.
     pub(super) relayout_needed: bool,
-    /// No document yet: what mauna shows until the first file opens.
+    /// No document yet: what wodu shows until the first file opens.
     pub(super) blank: bool,
     /// The place among the files named on the command line.
     pub(super) order: Option<usize>,
@@ -490,7 +490,7 @@ impl App {
         } else if self.opener.is_loading() {
             DocTab::blank(self.new_reader(), self.default_review)
         } else {
-            // Saved with the rest when mauna ends.
+            // Saved with the rest when wodu ends.
             return true;
         };
         self.leave_tab();
