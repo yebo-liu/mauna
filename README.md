@@ -105,7 +105,9 @@ On Linux you also need `libxcb` (clipboard). Optional extras:
 ## Quick start
 
 ```bash
-mauna manuscript.docx
+mauna manuscript.docx            # one document
+mauna draft.docx reviews.docx    # each in a tab
+mauna                            # find one by name
 ```
 
 | Try | What happens |
@@ -120,7 +122,8 @@ mauna manuscript.docx
 | `zM`, `zo` | Fold every section to its heading; open the one at the top. |
 | `/word`, `n` | Search, next match. `Space f /` lists every match. |
 | `Space /` or `?` | Every key on one page. |
-| `q` | Quit. Next time the document opens where you left it. |
+| `Space f f`, `J` `K` | Find another file by typing parts of its name; it opens in a tab. Previous and next tab. |
+| `q` | Close the document (the last one quits). Next time it opens where you left it. |
 
 ## Same keys as Zotero Vim Plus
 
@@ -148,7 +151,31 @@ There is no cursor while reading: the page scrolls.
 | `zc` `zo` `za`, `zM` `zR`, `zm` `zr` | Fold the section at the top, all sections, one level more / less |
 | `R`, `o` | Review sidebar, outline |
 | `:` | Command line |
-| `q` | Quit |
+| `J` `K` | Previous / next tab |
+| `q` | Close the tab; on the last one, quit |
+
+### Files and tabs
+
+| Keys | Action |
+|------|--------|
+| `Space f f` | Find a file in your library folders |
+| `Space f b` | Find a file in this document's folder and below |
+| `J` `K`, `Space b j` | Previous / next tab; a letter on every tab to go to one (a click works too) |
+| `:e paper.docx` | Open a path (`Tab` completes it); a folder opens the finder there |
+| `q`, `Space q`, `:q` | Close the tab; on the last one, quit |
+| `:qa` | Quit with every tab |
+
+The finder matches as [fzf](https://github.com/junegunn/fzf) does: type letters of the name in order (`geodyn plu` finds `geodynamics-of-plumes.docx`), words in any order, or a folder's name. `'word` must match exactly, `!word` must not match, `^` and `$` mark the start and end (`.docx$`). Files you read lately come first. `mauna` without a file opens it, and `mauna folder` opens it on that folder.
+
+Tell it where your documents are in the [config file](#configuration):
+
+```toml
+[library]
+folders = ["~/Papers", "~/Projects"]   # searched with every folder inside
+ignore = ["old", "backup"]             # names of folders and files to leave out
+```
+
+Without `[library]` it searches the folder you started mauna in. Hidden folders, `node_modules` and `target` are left out, and so is what a `.ignore` file lists; `.gitignore` is not followed.
 
 ### The selected item
 
@@ -180,13 +207,14 @@ Yanked text goes to the system clipboard, or through the terminal (OSC 52) over 
 | `Space /` | All keys |
 | `Space e` | Outline |
 | `Space m` | Marks |
-| `Space f` + key | Lists: `h` headings, `g` figure and table captions, `c` citations, `a` comments, `n` notes, `l` links, `e` equations, `j` jumps, `/` grep the text, `w` grep the word, `r` the last list again |
+| `Space f` + key | Files: `f` in the library, `b` in this folder. Lists: `h` headings, `g` figure and table captions, `c` citations, `a` comments, `n` notes, `l` links, `e` equations, `j` jumps, `/` grep the text, `w` grep the word, `r` the last list again |
 | `Space r` + key | Reading view: `r` Markup → Final → Original, `m` `f` `o` choose one, `n` review sidebar, `c` `a` sidebar on changes, comments, `t` light or dark theme |
 | `Space y` + key | Copy: `y` the citation's Better BibTeX citekey (several works: `key1,key2`), `r` its full references, `d` the whole document |
 | `Space z` + key | Zotero and citations: `z` show in Zotero, `o` open the DOI, `d` reference-list entry, `r` where cited, `k` details, `y` copy references, `m` citations missing from the reference list |
 | `Space u` + key | Toggles: `w` text width, `c` colour, `i` pictures, `l` line numbers, `L` relative numbers, `h` search highlights, `S` smooth scrolling, `k` which-key panel |
 | `Space w` + key | Windows: `h` text, `l` sidebar, `w` the other |
-| `Space o`, `Space p`, `Space q` | Open the document in Word (the system's app for it), settings, quit |
+| `Space b j` | Go to a tab by its letter |
+| `Space o`, `Space p`, `Space q` | Open the document in Word (the system's app for it), settings, close the tab |
 
 `Space y y` asks [Better BibTeX](https://retorque.re/zotero-better-bibtex/) in the running Zotero. Zotero citations name their item; EndNote, Mendeley and typed citations are matched to your library first, as `gz` does.
 
@@ -217,7 +245,8 @@ The lists (`Space f …`, `Space m`, `Space z m`, `gr`) open along the bottom of
 | `:foldclose`, `:foldopen` (`!` for every level) | Like `zc` / `zo` |
 | `:w notes.md` | Export the document (final text): `.md`, `.txt`, `.json`, `.csv` or `.ansi` by extension (`:w!` overwrites) |
 | `:%y`, `:y` | Copy the document, copy the cursor line |
-| `:toc`, `:help`, `:q` | Outline, help, quit |
+| `:e paper.docx` | Open a file in a tab |
+| `:toc`, `:help`, `:q`, `:qa` | Outline, help, close the tab, quit |
 
 ## Review
 
@@ -286,9 +315,13 @@ color = true            # colour markup, citations, links and headings (default 
 background = "auto"     # "auto" asks the terminal; "light" or "dark" to choose
 number = false          # line numbers beside the text (:set number, Space u l)
 relative_number = false # numbers counted from the cursor (:set relativenumber, Space u L)
+
+[library]
+folders = []            # where Space f f looks, e.g. ["~/Papers"]; empty: the folder mauna started in
+ignore = []             # names of folders and files it leaves out
 ```
 
-mauna remembers, per document, the cursor position, the marks `a`-`z`, closed folds, and recent searches and commands.
+mauna remembers, per document, the cursor position, the marks `a`-`z`, closed folds, and recent searches and commands. It finds them again by their text, so they stay in place when you edit the document elsewhere.
 
 <details>
 <summary><b>Custom key bindings</b></summary>
@@ -304,7 +337,7 @@ m = "scroll_down"
 Each entry maps a **key string** to an **action name**. A custom binding always wins over the preset. With the `vim` preset it applies when no key sequence is pending, so `x = "quit"` makes `x` quit while `gx` still waits for its second key.
 
 - Key strings: a character (`"n"`, `"/"`), a modifier combo (`"ctrl-d"`, `"shift-h"`), or a named key (`"enter"`, `"esc"`, `"backspace"`, `"tab"`, `"up"`, `"down"`, `"left"`, `"right"`, `"pageup"`, `"pagedown"`, `"home"`, `"end"`, `"f1"`, `"f2"`, `"space"`).
-- Actions: `scroll_up`, `scroll_down`, `page_up`, `page_down`, `half_page_up`, `half_page_down`, `goto_start`, `goto_end`, `toggle_outline`, `search`, `search_next`, `search_previous`, `toggle_search_state`, `toggle_help`, `copy`, `outline_select`, `escape`, `search_delete_char`, `search_submit`.
+- Actions: `scroll_up`, `scroll_down`, `page_up`, `page_down`, `half_page_up`, `half_page_down`, `goto_start`, `goto_end`, `toggle_outline`, `find_file`, `find_in_folder`, `next_tab`, `previous_tab`, `search`, `search_next`, `search_previous`, `toggle_search_state`, `toggle_help`, `copy`, `outline_select`, `escape`, `search_delete_char`, `search_submit`.
 
 A key or action that can't be parsed is skipped with a warning on stderr (`mauna file.docx 2>/tmp/mauna-config-errors.log` to see it). `mauna config set keymap.preset vim` and `mauna config get keymap.preset` manage the preset from the shell.
 
@@ -334,7 +367,7 @@ For single-key reading without a cursor, run `mauna config set keymap.preset def
 ## Command-line options
 
 ```bash
-mauna [OPTIONS] <FILE>
+mauna [OPTIONS] [FILE]...
 ```
 
 | Option | Description |

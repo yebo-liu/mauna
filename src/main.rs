@@ -28,11 +28,14 @@ mod zotero;
 #[command(
     name = "mauna",
     version,
-    about = "Terminal document viewer for .docx files",
-    long_about = "Beautiful .docx viewing in your terminal"
+    about = "Terminal reader for Word documents",
+    long_about = "Read Word documents in the terminal: each file in a tab, or `mauna` alone \
+                  (or `mauna FOLDER`) to find one by name",
+    // `mauna config get …`: the command wins over a file called "get".
+    subcommand_precedence_over_arg = true
 )]
 struct Cli {
-    /// Documents to open, each in a tab (.docx, .doc)
+    /// Documents to open, each in a tab (.docx, .doc), or a folder to find one in
     #[arg(value_name = "FILE")]
     files: Vec<PathBuf>,
 
@@ -305,4 +308,23 @@ async fn load(
     }
     let path = path.to_path_buf();
     tokio::task::spawn_blocking(move || document::load_document(&path, options)).await?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_commands_are_not_files() {
+        for args in [
+            &["mauna", "config", "get", "keymap.preset"][..],
+            &["mauna", "get", "keymap.preset"],
+        ] {
+            let cli = Cli::parse_from(args);
+            assert!(matches!(cli.config, Some(ConfigCommands::Get { .. })));
+        }
+        let cli = Cli::parse_from(["mauna", "a.docx", "b c.docx"]);
+        assert!(cli.config.is_none());
+        assert_eq!(cli.files.len(), 2);
+    }
 }

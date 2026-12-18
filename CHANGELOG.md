@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Tabs: `mauna a.docx b.docx` opens each document in a tab. `J` and `K` go to the previous and next tab, `Space b j` shows a letter on each, and a click works too. Each tab keeps its own place, folds and search
+- A file finder: `Space f f` searches the folders listed under `[library]` in the config file, `Space f b` the document's own folder. It matches as fzf does, with files read lately first. `mauna` without a file, or with a folder, opens it
+- `:e path` opens a file, with `Tab` completion; `:qa` quits with every tab
+- Actions `find_file`, `find_in_folder`, `next_tab` and `previous_tab` for `[keymap.custom]`
+
+### Changed
+- `q`, `Space q`, `ZZ` and `:q` close the tab, and quit on the last one
+- The reading position, marks and folds are found again by their text, so they stay in place when the document is edited between readings
+
+### Fixed
+- A document opened by a relative path and by its full path keeps one reading position, not two
+
 ## [0.2.0] - 2026-12-18
 
 doxx is now **mauna** (मौन), with its own repository, releases and Homebrew tap. The command is `mauna`; settings and saved reading positions are copied from doxx's folder on first run, and `DOXX_OPENER` / `DOXX_SOFFICE` still work beside `MAUNA_OPENER` / `MAUNA_SOFFICE`. Everything below came after doxx 0.1.4.

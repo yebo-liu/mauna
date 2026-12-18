@@ -458,12 +458,20 @@ const VIM_HELP: &[(&str, &str)] = &[
         "zc zo za close/open/toggle   zM zR all   zm zr one level   zt zz zb",
     ),
     (
+        "Files",
+        "Space f f find a file   Space f b in this folder   :e path   J K tabs",
+    ),
+    (
+        "",
+        "Space b j go to a tab by its letter   q close the tab   :qa quit",
+    ),
+    (
         "Command",
         ":42  :set nu  :set tw=80  :w notes.md  :marks  :noh  :q",
     ),
     (
         "Space",
-        "/ keys   e outline   m marks   o open in Word   p settings   q quit",
+        "/ keys   e outline   m marks   o open in Word   p settings   q close",
     ),
     (
         "",
@@ -483,7 +491,7 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "Other",
-        "R sidebar   o outline   ? help   q quit   mouse: click, drag, wheel",
+        "R sidebar   o outline   ? help   mouse: click, drag, wheel",
     ),
     ("", "Counts work before most keys: 5j  3l  2]a"),
 ];
@@ -567,9 +575,13 @@ fn preset_help(keymap: &Keymap) -> Vec<String> {
             "Other",
             &[
                 (Action::ToggleOutline, "Outline"),
+                (Action::FindFile, "Find a file"),
+                (Action::FindInFolder, "Find a file in this folder"),
+                (Action::NextTab, "Next tab"),
+                (Action::PreviousTab, "Previous tab"),
                 (Action::Copy, "Copy the document"),
                 (Action::ToggleHelp, "Help"),
-                (Action::Quit, "Quit"),
+                (Action::Quit, "Close the tab, or quit"),
             ],
         ),
     ];

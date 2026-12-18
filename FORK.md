@@ -23,7 +23,7 @@ working clone, to pick up its fixes.
 | Review view | Markup / Final / Original (`Space r r`), review sidebar (`R`, `Space r n`), `]c` `]a` `]r` `]n` select, `Enter` details, `gx` opens links and DOIs | `review = "markup"` |
 | Citations | `gd` to the reference list or note, `gz` to Zotero (local API), choose a work in the details (`Enter`), `Space y y` Better BibTeX citekey; citations typed as text linked to the reference list | Zotero's local API on |
 | Heading styles | Styles based on a Heading style, with an outline level, or named "heading N" are headings | none |
-| `.doc` files | Converted to `.docx` with LibreOffice (else macOS `textutil`), in a temp folder | `DOXX_SOFFICE` |
+| `.doc` files | Converted to `.docx` with LibreOffice (else macOS `textutil`), in a temp folder | `MAUNA_SOFFICE` |
 | `?` help | `?` opens the cheat sheet (scrolls on short screens); `/` + `N` searches backward | none |
 | Keys | The keys of Zotero Vim Plus: no cursor while reading (`j`/`k`, `h`/`l` Word pages), `]x` and `f` select, `Enter`/`y` act, `c` cursor, `v` select, `C`/`V` flash; `Space` menu as the plugin's (`/` keys, `e` outline, `f h` `f g` lists, `m` marks, `r r` view, `y y` citekey), doxx groups on `Space z`, `Space u` | none |
 | Pickers | Lists along the bottom (Telescope ivy): type to filter, the document previews the entry, `Enter` goes, `Esc` returns | none |

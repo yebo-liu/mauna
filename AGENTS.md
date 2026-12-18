@@ -21,7 +21,8 @@ src/
 ├── lib.rs               # Library root
 ├── config.rs            # Config file loading (~/.config/mauna/config.toml)
 ├── state.rs             # App state
-├── ui.rs                # TUI (ratatui)
+├── ui/                  # TUI (ratatui): app and event loop, tabs, opening files, finder, pickers
+├── finder/              # Reading folders and ranking files for the finder (no drawing)
 ├── export.rs            # Export formats: markdown, JSON, CSV, text
 ├── ansi.rs              # ANSI color export
 ├── equation.rs          # OMML to LaTeX conversion

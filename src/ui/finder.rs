@@ -35,6 +35,7 @@ pub enum Scope {
 
 pub struct Finder {
     scope: Scope,
+    roots: Vec<PathBuf>,
     list: ListBox,
     entries: Vec<Entry>,
     /// Each entry's index, by path.
@@ -60,7 +61,7 @@ impl Finder {
         self.seen.insert(found.path.clone());
         match self.index.get(&found.path) {
             Some(&i) => self.entries[i].modified = found.modified,
-            None => self.push(entry(found.path, found.modified)),
+            None => self.push(entry(found.path, found.modified, &self.roots)),
         }
         self.unsorted = true;
     }
@@ -143,14 +144,36 @@ impl Finder {
     }
 }
 
-fn entry(path: PathBuf, modified: Option<std::time::SystemTime>) -> Entry {
+fn entry(path: PathBuf, modified: Option<std::time::SystemTime>, roots: &[PathBuf]) -> Entry {
     Entry {
         name: super::open::file_name(&path),
-        folder: path.parent().map(short).unwrap_or_default(),
+        folder: path
+            .parent()
+            .map(|folder| from_root(folder, roots))
+            .unwrap_or_default(),
         recent: None,
         modified,
         path,
     }
+}
+
+/// A folder as shown and searched: from the name of the root it is under
+/// (`Notes/Research`), so that what lies above the roots matches nothing.
+/// Whole when it is under none, or when two roots have one name.
+fn from_root(folder: &Path, roots: &[PathBuf]) -> String {
+    let Some(root) = roots.iter().find(|r| folder.starts_with(r)) else {
+        return short(folder);
+    };
+    let name = root.file_name();
+    if name.is_none() || roots.iter().filter(|r| r.file_name() == name).count() > 1 {
+        return short(folder);
+    }
+    let above = root.parent().unwrap_or(root);
+    folder
+        .strip_prefix(above)
+        .unwrap_or(folder)
+        .display()
+        .to_string()
 }
 
 /// A folder with the home folder as `~`.
@@ -188,12 +211,9 @@ impl App {
     pub(super) fn open_finder(&mut self, scope: Scope) {
         let roots = self.roots(&scope);
         let foot = (scope == Scope::Library && self.library.folders.is_empty()).then(|| {
-            let settings = Config::config_file_path()
-                .map_or("the settings file".into(), |p| p.display().to_string());
-            format!(
-                "Looking in {}. Set [library] folders in {settings} to look elsewhere",
-                short(&roots[0])
-            )
+            let settings =
+                Config::config_file_path().map_or("the settings file".into(), |p| short(&p));
+            format!("Set [library] folders in {settings} to search more")
         });
         let mut finder = Finder {
             list: ListBox::default(),
@@ -208,19 +228,21 @@ impl App {
             sorted_at: Instant::now(),
             foot,
             scope,
+            roots,
         };
         for e in self.found.get(&finder.scope).into_iter().flatten() {
             finder.push(e.clone());
         }
         for (path, read) in self.read_before() {
-            let here =
-                finder.scope == Scope::Library || roots.iter().any(|root| path.starts_with(root));
+            let here = finder.scope == Scope::Library
+                || finder.roots.iter().any(|root| path.starts_with(root));
             if !here || !is_readable(&path) || !path.exists() {
                 continue;
             }
             if !finder.index.contains_key(&path) {
                 let modified = path.metadata().ok().and_then(|m| m.modified().ok());
-                finder.push(entry(path.clone(), modified));
+                let e = entry(path.clone(), modified, &finder.roots);
+                finder.push(e);
             }
             let i = finder.index[&path];
             finder.entries[i].recent = Some(read);
@@ -238,9 +260,14 @@ impl App {
                 all.extend(saved.read_before().map(|(p, t)| (p.to_path_buf(), t)));
             }
         }
+        let now = std::time::SystemTime::now();
         for tab in self.tabs().filter(|t| !t.blank) {
-            let now = std::time::SystemTime::now();
             all.insert(super::open::absolute(tab.path()), now);
+        }
+        // The one in front is the last anybody looks for.
+        if !self.tab.blank {
+            let front = super::open::absolute(self.tab.path());
+            all.insert(front, std::time::SystemTime::UNIX_EPOCH);
         }
         all.into_iter().collect()
     }
@@ -389,8 +416,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn folders_show_from_their_root() {
+        let roots = ["/h/Notes", "/h/Work/Project"].map(PathBuf::from);
+        let shown = |f: &str| from_root(Path::new(f), &roots).replace('\\', "/");
+        assert_eq!(shown("/h/Notes"), "Notes");
+        assert_eq!(shown("/h/Notes/a/b"), "Notes/a/b");
+        assert_eq!(shown("/h/Work/Project/x"), "Project/x");
+        assert_eq!(shown("/else/x"), "/else/x");
+        let twins = ["/a/Notes", "/b/Notes"].map(PathBuf::from);
+        assert!(from_root(Path::new("/a/Notes/x"), &twins).contains('a'));
+        assert_ne!(
+            from_root(Path::new("/a/Notes/x"), &twins),
+            from_root(Path::new("/b/Notes/x"), &twins)
+        );
+    }
+
+    #[test]
     fn a_long_folder_keeps_its_end() {
-        let mut e = entry(PathBuf::from("x/paper.docx"), None);
+        let mut e = entry(PathBuf::from("x/paper.docx"), None, &[]);
         e.folder = "/one/two/板块/three/drafts".into();
         e.recent = Some(std::time::SystemTime::now());
         let text = |w| {
