@@ -184,6 +184,16 @@ pub enum LeaderCmd {
     Resume,
     /// Grep for the word under the cursor.
     GrepWord,
+    /// `K`: the next tab.
+    NextTab,
+    /// `J`: the previous tab.
+    PreviousTab,
+    /// `Space b j`: a letter on each tab; press one.
+    PickTab,
+    /// `Space f f`: find a file in the library folders.
+    FindFile,
+    /// `Space f b`: find a file in this document's folder.
+    FindInFolder,
 }
 
 /// `Ctrl-w` and the key after it: focus between the text and the sidebar.

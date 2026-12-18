@@ -469,7 +469,7 @@ impl App {
 
     /// `Space s R`: the last picker again, with what was typed in it.
     pub(super) fn resume_picker(&mut self) {
-        match self.last_picker.clone() {
+        match self.tab.last_picker.clone() {
             Some((source, query)) => self.open_source(source, &query),
             None => self.message = Some("No list to resume".into()),
         }
@@ -477,8 +477,8 @@ impl App {
 
     /// `gr`: where the work under the cursor is cited, as LSP's references.
     pub(super) fn references(&mut self) {
-        let t = self.layout.text_pos(self.reader.cursor);
-        match marks_of::works_at(&self.document, &self.layout, t) {
+        let t = self.tab.layout.text_pos(self.tab.reader.cursor);
+        match marks_of::works_at(&self.tab.document, &self.tab.layout, t) {
             Some((entries, works)) => self.open_source(Source::CitedAt(entries, works), ""),
             None => {
                 self.message = Some("No citation or reference-list entry here".into());
@@ -491,11 +491,11 @@ impl App {
             self.message = Some("The window is too small for a list".into());
             return;
         }
-        let l = &self.layout;
+        let l = &self.tab.layout;
         let line_of = |t: TextPos| super::command::line_preview(l, l.screen_pos(t).line);
         let (items, (title, noun), needs_query) = match &source {
             Source::Kind(PickKind::Marks) => {
-                let mut marks: Vec<_> = self.reader.marks.map.iter().collect();
+                let mut marks: Vec<_> = self.tab.reader.marks.map.iter().collect();
                 marks.sort();
                 let items = marks
                     .into_iter()
@@ -507,6 +507,7 @@ impl App {
             }
             Source::Kind(PickKind::Jumps) => {
                 let items = self
+                    .tab
                     .reader
                     .jumps
                     .entries()
@@ -517,14 +518,14 @@ impl App {
                 (items, title(PickKind::Jumps), false)
             }
             Source::Kind(kind) => (
-                items(*kind, &self.document, l),
+                items(*kind, &self.tab.document, l),
                 title(*kind),
                 *kind == PickKind::Text,
             ),
             Source::CitedAt(entries, works) => {
-                let cites = marks_of::citing(&self.document, l, entries, works);
+                let cites = marks_of::citing(&self.tab.document, l, entries, works);
                 (
-                    citation_items(&self.document, l, cites.iter()),
+                    citation_items(&self.tab.document, l, cites.iter()),
                     ("Cited at", "citations of this work"),
                     false,
                 )
@@ -535,13 +536,17 @@ impl App {
             return;
         }
         let origin = Origin {
-            cursor: l.text_pos(self.reader.cursor),
+            cursor: l.text_pos(self.tab.reader.cursor),
             top: l.text_pos(Pos {
-                line: self.reader.top,
+                line: self.tab.reader.top,
                 col: 0,
             }),
-            folds: self.reader.folds.clone(),
-            screen: Some((self.reader.cursor, self.reader.top, self.layout_key)),
+            folds: self.tab.reader.folds.clone(),
+            screen: Some((
+                self.tab.reader.cursor,
+                self.tab.reader.top,
+                self.tab.layout_key,
+            )),
         };
         let mut p = Picker::new(title, items, needs_query, origin);
         p.positional = !matches!(
@@ -625,15 +630,15 @@ impl App {
         let Some(p) = &self.picker else { return };
         match p.target() {
             Some(t) => {
-                self.reader.preview(&self.layout, t);
-                if self.reader.refold {
+                self.tab.reader.preview(&self.tab.layout, t);
+                if self.tab.reader.refold {
                     self.sync_layout();
-                    self.reader.preview(&self.layout, t);
+                    self.tab.reader.preview(&self.tab.layout, t);
                 }
             }
             None => {
                 let (cursor, top) = (p.origin.cursor, p.origin.top);
-                self.reader.restore_view(&self.layout, cursor, top);
+                self.tab.reader.restore_view(&self.tab.layout, cursor, top);
             }
         }
     }
@@ -642,29 +647,32 @@ impl App {
     /// reader was. Folds the previews opened close again on Esc.
     fn close_picker(&mut self, accept: bool) {
         let Some(p) = self.picker.take() else { return };
-        self.last_picker = Some((p.source.clone(), p.query.clone()));
+        self.tab.last_picker = Some((p.source.clone(), p.query.clone()));
         let to = p.target().filter(|_| accept);
         // Close the folds the previews opened; the choice opens its own.
-        if self.reader.folds != p.origin.folds {
-            self.reader.folds = p.origin.folds.clone();
-            self.reader.refold = true;
+        if self.tab.reader.folds != p.origin.folds {
+            self.tab.reader.folds = p.origin.folds.clone();
+            self.tab.reader.refold = true;
             self.sync_layout();
         }
         if let Some(to) = to {
-            self.reader.jump_from(&self.layout, p.origin.cursor, to);
-            if self.reader.refold {
+            self.tab
+                .reader
+                .jump_from(&self.tab.layout, p.origin.cursor, to);
+            if self.tab.reader.refold {
                 self.sync_layout();
-                self.reader.preview(&self.layout, to);
+                self.tab.reader.preview(&self.tab.layout, to);
             }
             return;
         }
         match p.origin.screen {
-            Some((cursor, top, key)) if key == self.layout_key => {
-                self.reader.restore_exact(&self.layout, cursor, top)
+            Some((cursor, top, key)) if key == self.tab.layout_key => {
+                self.tab.reader.restore_exact(&self.tab.layout, cursor, top)
             }
             _ => self
+                .tab
                 .reader
-                .restore_view(&self.layout, p.origin.cursor, p.origin.top),
+                .restore_view(&self.tab.layout, p.origin.cursor, p.origin.top),
         }
     }
 

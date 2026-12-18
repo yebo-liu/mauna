@@ -7,6 +7,7 @@
 
 pub(crate) mod cleanup;
 pub mod convert;
+pub mod formats;
 pub(crate) mod io;
 pub(crate) mod loader;
 pub mod models;

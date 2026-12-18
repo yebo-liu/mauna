@@ -1,12 +1,16 @@
 //! The interactive viewer: terminal setup, the event loop, and how keys,
 //! mouse events and reader outcomes change the app.
 
+#[cfg(test)]
+mod app_tests;
 mod command;
 mod draw;
 mod figures;
 mod noninteractive;
+mod open;
 mod picker;
 mod review;
+mod tab;
 
 use std::collections::HashMap;
 use std::io::{self, Write};
@@ -27,7 +31,6 @@ use crossterm::{
 use ratatui::{
     backend::{Backend, CrosstermBackend},
     layout::Rect,
-    widgets::ListState,
     Terminal,
 };
 
@@ -38,13 +41,14 @@ use crate::{
     layout::{DocLayout, LayoutOptions, Pos, Query, TextPos},
     reader::{Mode, Outcome, ReaderState},
     state::{DocumentState, StateManager},
-    vim::{hints, Command, Feed, Motion, PendingKind, Scroll, VimParser},
+    vim::{hints, Command, Feed, LeaderCmd, Motion, PendingKind, Scroll, VimParser},
     widgets::Panel,
     Cli,
 };
 use command::CmdLine;
 use figures::Figures;
-use review::{Popup, Sidebar};
+use open::{Goes, Opener};
+use tab::{DocTab, Look};
 
 /// Length of an animated page move.
 const ANIMATION: Duration = Duration::from_millis(100);
@@ -72,32 +76,34 @@ struct Startup {
 }
 
 pub struct App {
-    /// The document as loaded, with every tracked change.
-    source: Document,
-    /// `source` as the review mode reads it, with notes at the end.
-    pub document: Document,
-    review: crate::document::view::ViewMode,
-    /// The document has tracked changes (the status bar shows the mode).
-    has_changes: bool,
-    sidebar: Option<Sidebar>,
-    /// Where the sidebar was drawn last.
-    sidebar_area: Rect,
-    popup: Option<Popup>,
-    /// A leader-menu list (`Space s f`, ...).
+    /// The document in front, and those left and right of it.
+    tab: DocTab,
+    before: Vec<DocTab>,
+    after: Vec<DocTab>,
+    /// Where the tab bar was drawn last (no rows with one tab), and the
+    /// columns of each name in it.
+    tab_bar: Rect,
+    tab_cells: Vec<(u16, u16, usize)>,
+    /// Each tab shows a letter, waiting for one (`Space b j`).
+    tab_letters: bool,
+    opener: Opener,
+    /// Read and save reading positions at all (not in tests).
+    persist: bool,
+    /// Open documents where they were left.
+    restore: bool,
+    default_review: crate::document::view::ViewMode,
+    scrolloff: u16,
+    image_options: ImageOptions,
+    /// How the terminal draws pictures, once asked.
+    graphics: Option<ratatui_image::picker::Picker>,
+    /// Something else may have written on the screen: draw it all again.
+    repaint: bool,
+    /// A leader-menu list (`Space f h`, ...).
     picker: Option<picker::Picker>,
-    /// What the last picker listed and what was typed in it (`Space s R`).
-    last_picker: Option<(picker::Source, String)>,
-    layout: DocLayout,
-    /// (text width, text height) the layout was built for.
-    layout_key: (u16, u16),
-    reader: ReaderState,
     parser: VimParser,
     keymap: Keymap,
     custom: HashMap<KeyBinding, Action>,
     vim: bool,
-    view: View,
-    outline: Vec<OutlineItem>,
-    outline_state: ListState,
     show_help: bool,
     /// Lines the help list is scrolled by, on short screens.
     help_scroll: u16,
@@ -116,13 +122,10 @@ pub struct App {
     /// The text width before `Space u w` made it full, to go back to.
     full_width_from: Option<u16>,
     smooth_scroll: bool,
-    anim: Option<Animation>,
-    figures: Figures,
     /// Figures are drawn (`--images`, `:set images`).
     images: bool,
     /// Where the text was drawn last (for mouse clicks).
     text_area: Rect,
-    startup: Option<Startup>,
     /// The `:` line being typed.
     cmdline: Option<CmdLine>,
     cmd_history: Vec<String>,
@@ -136,40 +139,34 @@ pub struct App {
     y_since: Option<Instant>,
     /// The which-key panel is showing.
     show_hints: bool,
-    /// Colour, images or the width changed: rebuild the layout.
-    relayout_needed: bool,
 }
 
 impl App {
-    pub fn new(document: Document, cli: &Cli, config: &Config) -> Self {
-        let restore = cli.restore_position || config.display.restore_position();
-        let saved = if restore {
-            StateManager::load()
-                .ok()
-                .and_then(|m| m.get_state(&PathBuf::from(&document.metadata.file_path)))
-        } else {
-            None
-        };
-        let figures = if cli.images {
-            Figures::load(&document)
-        } else {
-            Figures::default()
-        };
-        let outline = generate_outline(&document);
+    /// The viewer with no document yet.
+    pub fn new(cli: &Cli, config: &Config) -> Self {
+        let scrolloff = config.display.scrolloff();
+        let vim = config.preset() == KeymapPreset::Vim;
+        let review = config.display.review();
         Self {
-            layout: DocLayout::default(),
-            layout_key: (0, 0),
-            reader: ReaderState::reader(
-                config.display.scrolloff(),
-                config.preset() == KeymapPreset::Vim,
-            ),
+            tab: DocTab::blank(ReaderState::reader(scrolloff, vim), review),
+            before: Vec::new(),
+            after: Vec::new(),
+            tab_bar: Rect::default(),
+            tab_cells: Vec::new(),
+            tab_letters: false,
+            opener: Opener::default(),
+            persist: true,
+            restore: cli.restore_position || config.display.restore_position(),
+            default_review: review,
+            scrolloff,
+            image_options: cli.image_options(),
+            graphics: None,
+            repaint: false,
+            picker: None,
             parser: VimParser::default(),
             keymap: config.build_keymap(),
             custom: config.custom_bindings(),
-            vim: config.preset() == KeymapPreset::Vim,
-            view: View::Document,
-            outline,
-            outline_state: ListState::default(),
+            vim,
             show_help: false,
             help_scroll: 0,
             clipboard: Clipboard::new().ok(),
@@ -183,9 +180,7 @@ impl App {
             max_width: config.display.max_width.filter(|w| *w > 0),
             full_width_from: None,
             smooth_scroll: config.display.smooth_scroll(),
-            anim: None,
             images: cli.images,
-            figures,
             text_area: Rect::default(),
             cmdline: None,
             cmd_history: Vec::new(),
@@ -195,22 +190,18 @@ impl App {
             pending_since: None,
             y_since: None,
             show_hints: false,
-            relayout_needed: false,
-            startup: Some(Startup {
-                saved,
-                search: cli.search.clone(),
-                page: cli.page,
-                outline: cli.outline,
-            }),
-            has_changes: review::has_changes(&document),
-            sidebar: None,
-            sidebar_area: Rect::default(),
-            popup: None,
-            picker: None,
-            last_picker: None,
-            review: config.display.review(),
-            document: review::derive(&document, config.display.review()),
-            source: document,
+        }
+    }
+
+    fn new_reader(&self) -> ReaderState {
+        ReaderState::reader(self.scrolloff, self.vim)
+    }
+
+    fn look(&self) -> Look {
+        Look {
+            color: self.color,
+            background: self.background,
+            images: self.images,
         }
     }
 
@@ -218,31 +209,37 @@ impl App {
     /// an option that changes the layout was set.
     fn ensure_layout(&mut self, text: Rect) {
         let key = (text.width, text.height);
-        let stale = key != self.layout_key
-            || self.layout.is_empty()
-            || self.reader.refold
-            || self.relayout_needed;
+        let stale = key != self.tab.layout_key
+            || self.tab.layout.is_empty()
+            || self.tab.look != Some(self.look())
+            || self.tab.reader.refold
+            || self.tab.relayout_needed;
         if !stale {
             return;
         }
-        self.layout_key = key;
-        let refold = std::mem::take(&mut self.reader.refold);
-        self.relayout_needed = false;
+        self.tab.layout_key = key;
+        self.tab.look = Some(self.look());
+        if self.images && !self.tab.figures.is_loaded() && !self.tab.blank {
+            let graphics = self.graphics();
+            self.tab.figures = Figures::decode(&self.tab.document, graphics);
+        }
+        let refold = std::mem::take(&mut self.tab.reader.refold);
+        self.tab.relayout_needed = false;
         let new = self.build_layout(text);
-        if self.layout.is_empty() {
-            self.reader.set_height(&new, text.height);
+        if self.tab.layout.is_empty() {
+            self.tab.reader.set_height(&new, text.height);
         } else {
-            self.reader.height = text.height.max(1);
+            self.tab.reader.height = text.height.max(1);
             if refold {
-                self.reader.refolded(&self.layout, &new);
+                self.tab.reader.refolded(&self.tab.layout, &new);
             } else {
-                self.reader.relayout(&self.layout, &new);
+                self.tab.reader.relayout(&self.tab.layout, &new);
             }
         }
-        self.layout = new;
-        self.figures.fit(&self.layout, text.height);
-        self.anim = None;
-        if let Some(startup) = self.startup.take() {
+        self.tab.layout = new;
+        self.tab.figures.fit(&self.tab.layout, text.height);
+        self.tab.anim = None;
+        if let Some(startup) = self.tab.startup.take() {
             self.apply_startup(startup);
         }
     }
@@ -252,54 +249,61 @@ impl App {
             color: self.color,
             background: self.background,
             figure_rows: if self.images {
-                self.figures.rows(text.width, text.height)
+                self.tab.figures.rows(text.width, text.height)
             } else {
                 HashMap::new()
             },
-            folds: self.reader.folds.iter().copied().collect(),
+            folds: self.tab.reader.folds.iter().copied().collect(),
         };
-        DocLayout::build(&self.document, text.width, &opts)
+        DocLayout::build(&self.tab.document, text.width, &opts)
     }
 
     /// Apply a fold change or option change right away, so the next key in
     /// the same batch sees the new layout.
     fn sync_layout(&mut self) {
-        if (self.reader.refold || self.relayout_needed) && self.text_area.width > 0 {
+        let stale =
+            self.tab.reader.refold || self.tab.relayout_needed || self.tab.startup.is_some();
+        if stale && self.text_area.width > 0 {
             self.ensure_layout(self.text_area);
         }
     }
 
     fn apply_startup(&mut self, s: Startup) {
-        if let Some(saved) = &s.saved {
+        let saved = s.saved.map(|saved| tab::relocate(&self.tab.layout, saved));
+        if let Some(saved) = &saved {
             if !saved.folds.is_empty() {
-                self.reader.folds = saved.folds.iter().copied().collect();
-                let text = Rect::new(0, 0, self.layout_key.0, self.layout_key.1);
-                self.layout = self.build_layout(text);
-                self.figures.fit(&self.layout, text.height);
+                self.tab.reader.folds = saved.folds.iter().copied().collect();
+                let text = Rect::new(0, 0, self.tab.layout_key.0, self.tab.layout_key.1);
+                self.tab.layout = self.build_layout(text);
+                self.tab.figures.fit(&self.tab.layout, text.height);
             }
-            self.cmd_history = saved.command_history.clone();
+            if self.cmd_history.is_empty() {
+                self.cmd_history = saved.command_history.clone();
+            }
         }
-        let l = &self.layout;
+        let l = &self.tab.layout;
         // Start on the first character of text, not on a heading marker.
-        self.reader.goto_text(l, TextPos::default(), false);
-        if let Some(saved) = s.saved {
+        self.tab.reader.goto_text(l, TextPos::default(), false);
+        if let Some(saved) = saved {
             if let Some(pos) = saved.pos {
-                self.reader.goto_text(l, pos, false);
+                self.tab.reader.goto_text(l, pos, false);
                 if let Some(top) = saved.top_pos {
-                    self.reader.top = l.screen_pos(top).line.min(self.reader.cursor.line);
-                    self.reader.goto_text(l, pos, false);
+                    self.tab.reader.top = l.screen_pos(top).line.min(self.tab.reader.cursor.line);
+                    self.tab.reader.goto_text(l, pos, false);
                 }
             } else if let Some(&line) = l.element_first_line.get(saved.scroll_offset) {
-                self.reader
+                self.tab
+                    .reader
                     .goto_text(l, l.text_pos(Pos { line, col: 0 }), false);
             }
-            self.reader.marks.map = saved.marks;
-            self.reader.search.history = saved.search_history;
+            self.tab.reader.marks.map = saved.marks;
+            self.tab.reader.search.history = saved.search_history;
             if !saved.last_search.is_empty() {
-                self.reader
+                self.tab
+                    .reader
                     .search
                     .set_query(l, Query::new(&saved.last_search));
-                self.reader.highlight = false;
+                self.tab.reader.highlight = false;
             }
         }
         if let Some(page) = s.page {
@@ -309,15 +313,16 @@ impl App {
                 .get(element)
                 .copied()
                 .unwrap_or(l.last_line());
-            self.reader
+            self.tab
+                .reader
                 .goto_text(l, l.text_pos(Pos { line, col: 0 }), false);
         }
         if let Some(q) = s.search {
-            self.reader.search.push_history(&q);
-            self.reader.search.set_query(l, Query::new(&q));
-            self.reader.search.forward = true;
-            self.reader.goto_text(l, TextPos::default(), false);
-            let outcome = self.reader.apply(
+            self.tab.reader.search.push_history(&q);
+            self.tab.reader.search.set_query(l, Query::new(&q));
+            self.tab.reader.search.forward = true;
+            self.tab.reader.goto_text(l, TextPos::default(), false);
+            let outcome = self.tab.reader.apply(
                 l,
                 Command::SearchNext {
                     reverse: false,
@@ -333,23 +338,23 @@ impl App {
 
     /// The first line drawn: the reader's `top`, or a step of a page animation.
     fn display_top(&self) -> usize {
-        match self.anim {
+        match self.tab.anim {
             Some(a) => {
                 let t = a.start.elapsed().as_secs_f32() / ANIMATION.as_secs_f32();
-                interpolate(a.from, self.reader.top, t)
+                interpolate(a.from, self.tab.reader.top, t)
             }
-            None => self.reader.top,
+            None => self.tab.reader.top,
         }
     }
 
     /// Ends a finished animation; true while one is running.
     fn animating(&mut self) -> bool {
-        if let Some(a) = self.anim {
+        if let Some(a) = self.tab.anim {
             if a.start.elapsed() >= ANIMATION {
-                self.anim = None;
+                self.tab.anim = None;
             }
         }
-        self.anim.is_some()
+        self.tab.anim.is_some()
     }
 
     /// Handle one event; true means quit.
@@ -389,7 +394,7 @@ impl App {
         self.update_hint_timer();
         match self.parser.flush() {
             Some(cmd) => {
-                let outcome = self.reader.apply(&self.layout, cmd);
+                let outcome = self.tab.reader.apply(&self.tab.layout, cmd);
                 let quit = self.handle_outcome(outcome);
                 self.sync_layout();
                 quit
@@ -399,8 +404,15 @@ impl App {
     }
 
     fn handle_key_inner(&mut self, key: KeyEvent) -> bool {
-        self.anim = None;
+        self.tab.anim = None;
         self.show_hints = false;
+        if std::mem::take(&mut self.tab_letters) {
+            self.message = None;
+            if let KeyCode::Char(c) = key.code {
+                self.tab_letter(c);
+            }
+            return false;
+        }
         if self.show_help {
             let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
             match key.code {
@@ -426,25 +438,25 @@ impl App {
             self.picker_key(key);
             return false;
         }
-        if self.popup.is_some() {
+        if self.tab.popup.is_some() {
             self.popup_key(key);
             return false;
         }
-        if self.view == View::Outline {
+        if self.tab.view == View::Outline {
             return self.outline_key(key);
         }
         if self.cmdline.is_some() {
             return self.cmdline_key(key);
         }
         self.message = None;
-        if self.sidebar.as_ref().is_some_and(|s| s.focused) {
+        if self.tab.sidebar.as_ref().is_some_and(|s| s.focused) {
             return self.sidebar_key(key);
         }
         self.message_is_error = false;
-        let outcome = if self.reader.mode == Mode::Prompt {
-            self.reader.prompt_key(&self.layout, key)
-        } else if self.reader.mode == Mode::Label {
-            self.reader.label_key(&self.layout, key)
+        let outcome = if self.tab.reader.mode == Mode::Prompt {
+            self.tab.reader.prompt_key(&self.tab.layout, key)
+        } else if self.tab.reader.mode == Mode::Label {
+            self.tab.reader.label_key(&self.tab.layout, key)
         } else if self.vim {
             match self.custom.get(&binding(key)).copied() {
                 Some(action) if self.parser.is_idle() => self.run_action(action),
@@ -455,7 +467,7 @@ impl App {
                     }
                     Feed::Command(cmd) => {
                         self.pending.clear();
-                        self.reader.apply(&self.layout, cmd)
+                        self.tab.reader.apply(&self.tab.layout, cmd)
                     }
                     Feed::Ignored => {
                         self.pending.clear();
@@ -504,18 +516,22 @@ impl App {
             Action::Copy => Command::CopyDocument,
             Action::Quit => Command::Quit,
             Action::Escape => Command::Escape,
+            Action::NextTab => Command::Leader(LeaderCmd::NextTab),
+            Action::PreviousTab => Command::Leader(LeaderCmd::PreviousTab),
+            Action::FindFile => Command::Leader(LeaderCmd::FindFile),
+            Action::FindInFolder => Command::Leader(LeaderCmd::FindInFolder),
             Action::OutlineSelect | Action::SearchDeleteChar | Action::SearchSubmit => {
                 return Outcome::None
             }
         };
-        self.reader.apply(&self.layout, cmd)
+        self.tab.reader.apply(&self.tab.layout, cmd)
     }
 
     /// Act on a reader outcome; true means quit.
     fn handle_outcome(&mut self, outcome: Outcome) -> bool {
         match outcome {
             Outcome::None => {}
-            Outcome::Quit => return true,
+            Outcome::Quit => return self.close_tab(),
             Outcome::Yank(text) => {
                 let what = match text.lines().count() {
                     0 | 1 => format!("{} characters yanked", text.chars().count()),
@@ -531,7 +547,7 @@ impl App {
             Outcome::ToggleHelp => self.show_help = !self.show_help,
             Outcome::CopyDocument => {
                 use crate::document::view::{view, with_notes, ViewMode};
-                let final_text = with_notes(view(&self.source, ViewMode::Final));
+                let final_text = with_notes(view(&self.tab.source, ViewMode::Final));
                 let text = crate::export::format_as_text(&final_text);
                 self.message = Some(match self.copy(&text) {
                     Ok(()) => "Copied the document to the clipboard".into(),
@@ -542,7 +558,7 @@ impl App {
             Outcome::App(cmd) => self.app_command(cmd),
             Outcome::Animate { from_top } => {
                 if self.smooth_scroll {
-                    self.anim = Some(Animation {
+                    self.tab.anim = Some(Animation {
                         from: from_top,
                         start: Instant::now(),
                     });
@@ -567,31 +583,40 @@ impl App {
     }
 
     fn handle_mouse(&mut self, mouse: MouseEvent) {
-        self.anim = None;
-        if self.cmdline.is_some() || self.reader.mode == Mode::Label || self.picker.is_some() {
+        self.tab.anim = None;
+        if self.cmdline.is_some() || self.tab.reader.mode == Mode::Label || self.picker.is_some() {
             return;
         }
-        match (self.view, mouse.kind) {
+        self.tab_letters = false;
+        if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
+            if let Some(i) = self.tab_at(mouse.column, mouse.row) {
+                return self.go_to_tab(i);
+            }
+        }
+        match (self.tab.view, mouse.kind) {
             (View::Outline, MouseEventKind::ScrollUp) => self.outline_move(-1),
             (View::Outline, MouseEventKind::ScrollDown) => self.outline_move(1),
             (View::Document, MouseEventKind::ScrollUp) => {
-                self.reader.apply(&self.layout, scroll_n(Scroll::LineUp, 3));
+                self.tab
+                    .reader
+                    .apply(&self.tab.layout, scroll_n(Scroll::LineUp, 3));
             }
             (View::Document, MouseEventKind::ScrollDown) => {
-                self.reader
-                    .apply(&self.layout, scroll_n(Scroll::LineDown, 3));
+                self.tab
+                    .reader
+                    .apply(&self.tab.layout, scroll_n(Scroll::LineDown, 3));
             }
             (View::Document, MouseEventKind::Down(MouseButton::Left))
                 if self.sidebar_click(mouse.column, mouse.row) => {}
             (View::Document, MouseEventKind::Down(MouseButton::Left)) => {
-                self.popup = None;
+                self.tab.popup = None;
                 if let Some(p) = self.mouse_pos(mouse) {
-                    self.reader.click(&self.layout, p);
+                    self.tab.reader.click(&self.tab.layout, p);
                 }
             }
             (View::Document, MouseEventKind::Drag(MouseButton::Left)) => {
                 if let Some(p) = self.mouse_pos(mouse) {
-                    self.reader.drag(&self.layout, p);
+                    self.tab.reader.drag(&self.tab.layout, p);
                 }
             }
             _ => {}
@@ -601,11 +626,11 @@ impl App {
     /// Layout position under the mouse, if it is over the text.
     fn mouse_pos(&self, mouse: MouseEvent) -> Option<Pos> {
         let a = self.text_area;
-        if mouse.row < a.y || mouse.row >= a.y + a.height || self.layout.is_empty() {
+        if mouse.row < a.y || mouse.row >= a.y + a.height || self.tab.layout.is_empty() {
             return None;
         }
-        let line = self.reader.top + (mouse.row - a.y) as usize;
-        if line > self.layout.last_line() {
+        let line = self.tab.reader.top + (mouse.row - a.y) as usize;
+        if line > self.tab.layout.last_line() {
             return None;
         }
         Some(Pos {
@@ -616,33 +641,36 @@ impl App {
 
     /// Show the outline with the heading of the cursor's section selected.
     fn open_outline(&mut self) {
-        let element = if self.layout.is_empty() {
+        let element = if self.tab.layout.is_empty() {
             0
         } else {
-            let t = self.layout.text_pos(self.reader.cursor);
-            self.layout.blocks.get(t.block).map_or(0, |b| b.element)
+            let t = self.tab.layout.text_pos(self.tab.reader.cursor);
+            self.tab.layout.blocks.get(t.block).map_or(0, |b| b.element)
         };
         let here = self
+            .tab
             .outline
             .iter()
             .rposition(|item| item.element_index <= element)
             .unwrap_or(0);
-        self.outline_state.select(if self.outline.is_empty() {
-            None
-        } else {
-            Some(here)
-        });
-        self.view = View::Outline;
+        self.tab
+            .outline_state
+            .select(if self.tab.outline.is_empty() {
+                None
+            } else {
+                Some(here)
+            });
+        self.tab.view = View::Outline;
     }
 
     fn outline_move(&mut self, delta: isize) {
-        let len = self.outline.len();
+        let len = self.tab.outline.len();
         if len == 0 {
             return;
         }
-        let current = self.outline_state.selected().unwrap_or(0) as isize;
+        let current = self.tab.outline_state.selected().unwrap_or(0) as isize;
         let next = (current + delta).clamp(0, len as isize - 1) as usize;
-        self.outline_state.select(Some(next));
+        self.tab.outline_state.select(Some(next));
     }
 
     /// Keys in the outline: movement keys move the selection, Enter opens it.
@@ -667,29 +695,33 @@ impl App {
             return false;
         }
         match action {
-            Some(Action::Quit) => return true,
-            Some(Action::ToggleOutline) | Some(Action::Escape) => self.view = View::Document,
+            Some(Action::Quit) => return self.close_tab(),
+            Some(Action::ToggleOutline) | Some(Action::Escape) => self.tab.view = View::Document,
             Some(Action::OutlineSelect) => {
                 let element = self
+                    .tab
                     .outline_state
                     .selected()
-                    .and_then(|i| self.outline.get(i))
+                    .and_then(|i| self.tab.outline.get(i))
                     .map(|item| item.element_index);
                 if let Some(e) = element {
                     // Open the folds that hide the heading first.
-                    let hiding = crate::reader::fold::containing(&self.layout, e);
+                    let hiding = crate::reader::fold::containing(&self.tab.layout, e);
                     if !hiding.is_empty() {
                         for i in hiding {
-                            self.reader.folds.remove(&self.layout.sections[i].element);
+                            self.tab
+                                .reader
+                                .folds
+                                .remove(&self.tab.layout.sections[i].element);
                         }
-                        self.reader.refold = true;
+                        self.tab.reader.refold = true;
                         self.sync_layout();
                     }
-                    if let Some(&line) = self.layout.element_first_line.get(e) {
-                        self.reader.goto_heading(&self.layout, line);
+                    if let Some(&line) = self.tab.layout.element_first_line.get(e) {
+                        self.tab.reader.goto_heading(&self.tab.layout, line);
                     }
                 }
-                self.view = View::Document;
+                self.tab.view = View::Document;
             }
             Some(Action::ToggleHelp) => self.show_help = true,
             _ => {}
@@ -700,7 +732,7 @@ impl App {
     /// The key table the reader's mode reads keys with.
     fn key_mode(&self) -> crate::vim::KeyMode {
         use crate::vim::KeyMode;
-        match self.reader.mode {
+        match self.tab.reader.mode {
             Mode::Visual { .. } => KeyMode::Visual,
             Mode::Normal => KeyMode::Normal,
             _ => KeyMode::Cursor,
@@ -711,7 +743,7 @@ impl App {
     fn update_hint_timer(&mut self) {
         let waiting = self.vim
             && self.which_key
-            && self.view == View::Document
+            && self.tab.view == View::Document
             && self.parser.pending_kind().is_some_and(has_hints);
         if !waiting {
             self.pending_since = None;
@@ -736,8 +768,8 @@ impl App {
         let kind = self.parser.pending_kind()?;
         let mut entries: Vec<(String, String)> = Vec::new();
         if matches!(kind, PendingKind::Mark | PendingKind::Quote { .. }) {
-            let l = &self.layout;
-            let mut marks: Vec<_> = self.reader.marks.map.iter().collect();
+            let l = &self.tab.layout;
+            let mut marks: Vec<_> = self.tab.reader.marks.map.iter().collect();
             marks.sort();
             for (c, t) in marks {
                 entries.push((
@@ -745,7 +777,7 @@ impl App {
                     command::line_preview(l, l.screen_pos(*t).line),
                 ));
             }
-            if let (PendingKind::Quote { .. }, Some(t)) = (kind, self.reader.marks.last_jump) {
+            if let (PendingKind::Quote { .. }, Some(t)) = (kind, self.tab.reader.marks.last_jump) {
                 entries.push(("'".into(), command::line_preview(l, l.screen_pos(t).line)));
             }
         }
@@ -760,48 +792,65 @@ impl App {
         })
     }
 
-    /// The reading position and marks to remember for this document.
-    fn saved_state(&self) -> DocumentState {
-        let l = &self.layout;
-        let mut state = DocumentState {
-            last_search: self
-                .reader
-                .search
-                .query
-                .as_ref()
-                .map(|q| q.text.clone())
-                .unwrap_or_default(),
-            marks: self.reader.marks.map.clone(),
-            search_history: self.reader.search.history.clone(),
-            folds: self.reader.folds.iter().copied().collect(),
-            command_history: self.cmd_history.clone(),
-            ..DocumentState::default()
-        };
-        if !l.is_empty() {
-            let pos = l.text_pos(self.reader.cursor);
-            state.pos = Some(pos);
-            state.top_pos = Some(l.text_pos(Pos {
-                line: self.reader.top,
-                col: 0,
-            }));
-            state.scroll_offset = l.blocks.get(pos.block).map_or(0, |b| b.element);
+    fn load_state(&self, path: &Path) -> Option<DocumentState> {
+        if !self.persist {
+            return None;
         }
-        state
+        StateManager::load().ok()?.get_state(path)
+    }
+
+    /// Save where the reader is in `tabs` for next time (errors are ignored).
+    fn save_tabs(&self, tabs: &[&DocTab]) {
+        if !self.persist {
+            return;
+        }
+        let mut manager = StateManager::load().unwrap_or_default();
+        for tab in tabs {
+            if let Some(state) = tab.saved_state(&self.cmd_history) {
+                manager.set_state(tab.path(), state);
+            }
+        }
+        let _ = manager.save();
+    }
+
+    /// Take what other threads have finished; true when the screen changed.
+    fn tick(&mut self) -> bool {
+        let loaded = self.take_loaded();
+        self.repaint |= loaded;
+        loaded
+    }
+
+    /// Other threads are at work: look in on them often.
+    fn busy(&self) -> bool {
+        self.opener.is_loading()
     }
 }
 
-/// Save the reading state for next time (errors are ignored).
-fn save_app_state(app: &App) {
-    let mut manager = StateManager::load().unwrap_or_default();
-    let path = PathBuf::from(&app.document.metadata.file_path);
-    manager.set_state(&path, app.saved_state());
-    let _ = manager.save();
+/// What the viewer starts with: the first document that could be read, the
+/// files after it, and why others could not be read.
+pub struct Opening {
+    pub document: Document,
+    pub rest: Vec<PathBuf>,
+    pub failed: Vec<String>,
 }
 
-pub async fn run_viewer(document: Document, cli: &Cli, config: &Config) -> Result<()> {
+pub async fn run_viewer(opening: Opening, cli: &Cli, config: &Config) -> Result<()> {
+    let Opening {
+        document,
+        rest,
+        failed,
+    } = opening;
     if !cli.force_ui && !IsTty::is_tty(&io::stdout()) {
-        let document = review::derive(&document, crate::document::view::ViewMode::Final);
-        return noninteractive::run_non_interactive(document, cli).await;
+        for note in failed {
+            eprintln!("mauna: {note}");
+        }
+        let read = |d: &Document| review::derive(d, crate::document::view::ViewMode::Final);
+        noninteractive::run_non_interactive(read(&document), cli).await?;
+        for path in rest {
+            let document = load_document(&path, cli.image_options())?;
+            noninteractive::run_non_interactive(read(&document), cli).await?;
+        }
+        return Ok(());
     }
 
     enable_raw_mode()?;
@@ -810,14 +859,30 @@ pub async fn run_viewer(document: Document, cli: &Cli, config: &Config) -> Resul
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    let mut app = App::new(document, cli, config);
-    if let Some(note) =
-        crate::document::convert::notice(Path::new(&app.document.metadata.file_path))
-    {
-        app.message = Some(note);
+    let mut app = App::new(cli, config);
+    let figures = if app.images {
+        let graphics = app.graphics();
+        Figures::decode(&document, graphics)
+    } else {
+        Figures::default()
+    };
+    let startup = Startup {
+        saved: None,
+        search: cli.search.clone(),
+        page: cli.page,
+        outline: cli.outline,
+    };
+    app.message = crate::document::convert::notice(Path::new(&document.metadata.file_path));
+    let tab = app.new_tab(document, figures, startup);
+    app.show_in_front(tab);
+    for (i, path) in rest.iter().enumerate() {
+        app.open_path(path, Goes::Behind(i));
+    }
+    if !failed.is_empty() {
+        app.error(failed.join("; "));
     }
     let res = run_app(&mut terminal, &mut app);
-    save_app_state(&app);
+    app.save_tabs(&app.tabs().collect::<Vec<_>>());
 
     disable_raw_mode()?;
     execute!(
@@ -838,17 +903,22 @@ pub async fn run_viewer(document: Document, cli: &Cli, config: &Config) -> Resul
 fn run_app<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()> {
     let mut dirty = true;
     loop {
-        let was_animating = app.anim.is_some();
+        dirty |= app.tick();
+        if std::mem::take(&mut app.repaint) {
+            terminal.clear()?;
+        }
+        let was_animating = app.tab.anim.is_some();
         let animating = app.animating();
         // Keep drawing while animating, and once more when it ends (cursor, figures).
         if dirty || animating || was_animating {
             terminal.draw(|f| draw::draw(f, app))?;
             dirty = false;
         }
-        let wait = if app.anim.is_some() {
+        let wait = if app.tab.anim.is_some() {
             Duration::from_millis(16)
         } else {
-            [app.hint_wait(), app.y_wait()]
+            let look_in = app.busy().then_some(Duration::from_millis(30));
+            [app.hint_wait(), app.y_wait(), look_in]
                 .into_iter()
                 .flatten()
                 .min()

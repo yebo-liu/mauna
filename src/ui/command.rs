@@ -42,7 +42,8 @@ impl App {
                     Some((cands, i))
                 }
                 None => {
-                    let cands = ex::complete(&c.edit.text);
+                    let cands =
+                        complete_path(&c.edit.text).unwrap_or_else(|| ex::complete(&c.edit.text));
                     let last = cands.len().saturating_sub(1);
                     (!cands.is_empty()).then_some((cands, if back { last } else { 0 }))
                 }
@@ -87,18 +88,24 @@ impl App {
             }
         };
         let outcome = match ex {
-            Ex::Quit => return true,
+            Ex::Quit => Outcome::Quit,
+            Ex::QuitAll => return true,
+            Ex::Edit(path) => {
+                self.open_path(&expand_home(&path), super::Goes::Front);
+                Outcome::None
+            }
             Ex::Line(spec) => {
                 let count = match spec {
                     LineSpec::Number(n) => Some(n.max(1)),
                     LineSpec::Last => None,
                 };
                 let motion = Motion::FileEnd;
-                self.reader
-                    .apply(&self.layout, Command::Move { motion, count })
+                self.tab
+                    .reader
+                    .apply(&self.tab.layout, Command::Move { motion, count })
             }
             Ex::NoHighlight => {
-                self.reader.highlight = false;
+                self.tab.reader.highlight = false;
                 Outcome::None
             }
             Ex::Set(args) => {
@@ -111,12 +118,12 @@ impl App {
             }
             Ex::DelMarks(marks) => {
                 for m in marks {
-                    self.reader.marks.map.remove(&m);
+                    self.tab.reader.marks.map.remove(&m);
                 }
                 Outcome::None
             }
             Ex::DelAllMarks => {
-                self.reader.marks.map.clear();
+                self.tab.reader.marks.map.clear();
                 Outcome::None
             }
             Ex::FoldClose { all } => {
@@ -125,11 +132,11 @@ impl App {
                 } else {
                     Fold::Close
                 };
-                self.reader.apply(&self.layout, Command::Fold(f))
+                self.tab.reader.apply(&self.tab.layout, Command::Fold(f))
             }
             Ex::FoldOpen { all } => {
                 let f = if all { Fold::OpenRecursive } else { Fold::Open };
-                self.reader.apply(&self.layout, Command::Fold(f))
+                self.tab.reader.apply(&self.tab.layout, Command::Fold(f))
             }
             Ex::Write { path, force } => {
                 self.write(&path, force);
@@ -138,8 +145,8 @@ impl App {
             Ex::YankAll => Outcome::CopyDocument,
             Ex::YankLine => {
                 let target = YankTarget::Line;
-                self.reader.apply(
-                    &self.layout,
+                self.tab.reader.apply(
+                    &self.tab.layout,
                     Command::Yank {
                         target,
                         count: None,
@@ -195,15 +202,19 @@ impl App {
             LeaderCmd::Settings => self.panel = Some(self.options_panel()),
             LeaderCmd::ToggleTheme => self.toggle(UiToggle::Background),
             LeaderCmd::OpenFile => {
-                let path = self.document.metadata.file_path.clone();
+                let path = self.tab.document.metadata.file_path.clone();
                 match super::review::open_external(&path) {
                     Ok(()) => self.message = Some(format!("Opening {path}")),
                     Err(e) => self.error(e),
                 }
             }
+            LeaderCmd::NextTab => self.next_tab(),
+            LeaderCmd::PreviousTab => self.previous_tab(),
+            LeaderCmd::PickTab => self.label_tabs(),
+            LeaderCmd::FindFile | LeaderCmd::FindInFolder => {}
             LeaderCmd::Resume => self.resume_picker(),
             LeaderCmd::GrepWord => {
-                match crate::reader::text::word_under(&self.layout, self.reader.cursor) {
+                match crate::reader::text::word_under(&self.tab.layout, self.tab.reader.cursor) {
                     Some(word) => self.open_picker_with(PickKind::Text, &word),
                     None => self.message = Some("No word under the cursor".into()),
                 }
@@ -215,17 +226,18 @@ impl App {
     /// citation's work, from Better BibTeX.
     fn copy_citekey(&mut self) {
         use crate::layout::AnchorKind;
-        let l = &self.layout;
-        let doc = &self.document;
+        let l = &self.tab.layout;
+        let doc = &self.tab.document;
         let cites = |a: &&crate::layout::Anchor| {
             a.kind == AnchorKind::Citation
                 && doc.citations.get(a.id).is_some_and(|c| !c.bibliography)
         };
         let selected = self
+            .tab
             .reader
             .selected(l)
             .and_then(|(_, anchors)| anchors.iter().find(cites).copied());
-        let top = self.reader.top;
+        let top = self.tab.reader.top;
         let bottom = top + self.text_area.height as usize;
         let visible = || {
             l.anchors
@@ -277,7 +289,7 @@ impl App {
                     Some(w) => self.full_width_from = Some(w),
                     None => self.max_width = Some(self.full_width_from.unwrap_or(100)),
                 }
-                self.relayout_needed = true;
+                self.tab.relayout_needed = true;
                 let state = match self.max_width {
                     Some(w) => format!("Text width: {w} columns"),
                     None => "Text width: full".into(),
@@ -291,13 +303,13 @@ impl App {
                     Background::Dark => Background::Light,
                     Background::Light => Background::Dark,
                 };
-                self.relayout_needed = true;
+                self.tab.relayout_needed = true;
                 self.message = Some(format!("Background: {}", self.background.name()));
                 return;
             }
             UiToggle::Highlight => {
-                self.reader.highlight = !self.reader.highlight;
-                ("Search highlights", self.reader.highlight)
+                self.tab.reader.highlight = !self.tab.reader.highlight;
+                ("Search highlights", self.tab.reader.highlight)
             }
             UiToggle::Images => ("Pictures", self.flip("images")),
             UiToggle::Color => ("Colour", self.flip("color")),
@@ -347,7 +359,7 @@ impl App {
                 match crate::theme::Background::parse(&value) {
                     Some(b) => {
                         self.background = b;
-                        self.relayout_needed = true;
+                        self.tab.relayout_needed = true;
                         Ok(())
                     }
                     None => Err(format!("E474: Invalid argument: background={value}")),
@@ -386,7 +398,7 @@ impl App {
 
     fn get_number(&self, name: &str) -> usize {
         match name {
-            "scrolloff" => self.reader.scrolloff as usize,
+            "scrolloff" => self.tab.reader.scrolloff as usize,
             "textwidth" => self.max_width.map_or(0, usize::from),
             "foldlevel" => self.fold_level() as usize,
             _ => 0,
@@ -401,14 +413,11 @@ impl App {
             "relativenumber" => self.relative_number = on,
             "color" => {
                 self.color = on;
-                self.relayout_needed = true;
+                self.tab.relayout_needed = true;
             }
             "images" => {
-                if on && !self.figures.is_loaded() {
-                    self.figures = super::figures::Figures::load(&self.document);
-                }
                 self.images = on;
-                self.relayout_needed = true;
+                self.tab.relayout_needed = true;
             }
             _ => return Err(format!("E474: Invalid argument: {name}")),
         }
@@ -418,22 +427,25 @@ impl App {
     fn set_number(&mut self, name: &str, n: usize) -> Result<(), String> {
         match name {
             "scrolloff" => {
-                self.reader.scrolloff = n.min(u16::MAX as usize) as u16;
-                self.reader.set_height(&self.layout, self.reader.height);
+                self.tab.reader.scrolloff = n.min(u16::MAX as usize) as u16;
+                self.tab
+                    .reader
+                    .set_height(&self.tab.layout, self.tab.reader.height);
             }
             "textwidth" => {
                 self.max_width = (n > 0).then(|| n.min(u16::MAX as usize) as u16);
             }
             "foldlevel" => {
                 let level = n.min(u8::MAX as usize) as u8;
-                self.reader.folds = self
+                self.tab.reader.folds = self
+                    .tab
                     .layout
                     .sections
                     .iter()
                     .filter(|s| s.level > level)
                     .map(|s| s.element)
                     .collect();
-                self.reader.refold = true;
+                self.tab.reader.refold = true;
             }
             _ => return Err(format!("E474: Invalid argument: {name}={n}")),
         }
@@ -442,10 +454,10 @@ impl App {
 
     /// The fold level that matches the closed folds (as `zm`/`zr` see it).
     fn fold_level(&self) -> u8 {
-        let sections = &self.layout.sections;
+        let sections = &self.tab.layout.sections;
         let closed = sections
             .iter()
-            .filter(|s| self.reader.folds.contains(&s.element))
+            .filter(|s| self.tab.reader.folds.contains(&s.element))
             .map(|s| s.level)
             .min();
         match closed {
@@ -463,7 +475,7 @@ impl App {
             Some(OptKind::Text) if name == "background" => {
                 format!("{name}={}", self.background.name())
             }
-            Some(OptKind::Text) => format!("{name}={}", super::review::mode_name(self.review)),
+            Some(OptKind::Text) => format!("{name}={}", super::review::mode_name(self.tab.review)),
             None => format!("E518: Unknown option: {name}"),
         }
     }
@@ -480,11 +492,11 @@ impl App {
 
     pub(super) fn marks_panel(&self) -> Panel {
         let mut entries = Vec::new();
-        let l = &self.layout;
-        if let Some(t) = self.reader.marks.last_jump {
+        let l = &self.tab.layout;
+        if let Some(t) = self.tab.reader.marks.last_jump {
             entries.push(("'".to_string(), line_preview(l, l.screen_pos(t).line)));
         }
-        let mut marks: Vec<_> = self.reader.marks.map.iter().collect();
+        let mut marks: Vec<_> = self.tab.reader.marks.map.iter().collect();
         marks.sort();
         for (c, t) in marks {
             entries.push((c.to_string(), line_preview(l, l.screen_pos(*t).line)));
@@ -511,15 +523,15 @@ impl App {
             .to_ascii_lowercase();
         // Exports read the final text, as `--export` does; JSON keeps everything.
         use crate::document::view::{view, with_notes, ViewMode};
-        let final_text = view(&self.source, ViewMode::Final);
+        let final_text = view(&self.tab.source, ViewMode::Final);
         let with_notes = with_notes(final_text.clone());
         let text = match ext.as_str() {
             "md" | "markdown" => Ok(format_as_markdown(&final_text)),
-            "json" => serde_json::to_string_pretty(&self.source).map_err(|e| e.to_string()),
+            "json" => serde_json::to_string_pretty(&self.tab.source).map_err(|e| e.to_string()),
             "csv" => Ok(format_as_csv(&with_notes)),
             "ans" | "ansi" => {
                 let options = AnsiOptions {
-                    terminal_width: self.layout.width.max(20) as usize,
+                    terminal_width: self.tab.layout.width.max(20) as usize,
                     color_depth: ColorDepth::Auto,
                 };
                 export_to_ansi_with_options(&with_notes, &options).map_err(|e| e.to_string())
@@ -538,8 +550,46 @@ impl App {
     }
 }
 
+/// Completions of `:e {path}`: folders and readable files, the typed part
+/// kept as it is. None when the line is another command.
+fn complete_path(line: &str) -> Option<Vec<String>> {
+    let (cmd, typed) = line.trim_start().split_once(' ')?;
+    if !matches!(ex::parse(&format!("{cmd} x")), Ok(Ex::Edit(_))) {
+        return None;
+    }
+    let typed = typed.trim_start();
+    let split = typed.rfind(std::path::is_separator).map_or(0, |i| i + 1);
+    let (folder, start) = typed.split_at(split);
+    let read = match folder {
+        "" => PathBuf::from("."),
+        folder => expand_home(folder),
+    };
+    let start = start.to_lowercase();
+    let mut found: Vec<String> = std::fs::read_dir(read)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let hidden = name.starts_with('.') && !start.starts_with('.');
+            if hidden || !name.to_lowercase().starts_with(&start) {
+                return None;
+            }
+            let path = entry.path();
+            if path.is_dir() {
+                Some(format!("{cmd} {folder}{name}{}", std::path::MAIN_SEPARATOR))
+            } else {
+                crate::document::formats::is_readable(&path)
+                    .then(|| format!("{cmd} {folder}{name}"))
+            }
+        })
+        .collect();
+    found.sort_by_key(|s| s.to_lowercase());
+    Some(found)
+}
+
 /// `~/x` to the home folder.
-fn expand_home(path: &str) -> PathBuf {
+pub(super) fn expand_home(path: &str) -> PathBuf {
     match (path.strip_prefix("~/"), dirs::home_dir()) {
         (Some(rest), Some(home)) => home.join(rest),
         _ => Path::new(path).to_path_buf(),

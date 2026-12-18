@@ -33,14 +33,23 @@ pub struct Figures {
     scaled_for: (u16, u16),
 }
 
-impl Figures {
-    /// Query the terminal for its graphics protocol and decode every extracted figure.
-    pub fn load(document: &Document) -> Self {
-        #[cfg(unix)]
-        let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
-        #[cfg(not(unix))]
-        let picker = Picker::halfblocks();
+/// How this terminal draws pictures. Asks the terminal, so only the thread
+/// that reads its input may call it.
+pub fn terminal_picker() -> Picker {
+    #[cfg(unix)]
+    {
+        Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks())
+    }
+    #[cfg(not(unix))]
+    {
+        Picker::halfblocks()
+    }
+}
 
+impl Figures {
+    /// Decode every extracted figure, to be drawn as `picker` says. Does not
+    /// touch the terminal.
+    pub fn decode(document: &Document, picker: Picker) -> Self {
         let (cell_w, cell_h) = picker.font_size();
         let cell_ratio = if cell_w > 0 && cell_h > 0 {
             cell_w as f32 / cell_h as f32
@@ -87,7 +96,7 @@ impl Figures {
         }
     }
 
-    /// The terminal was asked how to draw images (images were on at some point).
+    /// The figures were decoded (images were on at some point).
     pub fn is_loaded(&self) -> bool {
         self.picker.is_some()
     }

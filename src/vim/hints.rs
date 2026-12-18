@@ -76,7 +76,7 @@ const Z: &[Hint] = &[
     h("k", "Previous fold"),
 ];
 
-const BIG_Z: &[Hint] = &[h("Z", "Quit"), h("Q", "Quit")];
+const BIG_Z: &[Hint] = &[h("Z", "Close tab"), h("Q", "Close tab")];
 
 const BRACKET_BACK: &[Hint] = &[
     h("s", "Previous heading"),
@@ -117,8 +117,9 @@ const LEADER: &[Hint] = &[
     h("m", "Marks"),
     h("o", "Open in Word (system app)"),
     h("p", "Settings"),
-    h("q", "Quit"),
-    h("f", "+find lists"),
+    h("q", "Close tab (quit on the last)"),
+    h("f", "+find files and lists"),
+    h("b", "+tabs"),
     h("r", "+reading view"),
     h("y", "+yank"),
     h("w", "+windows"),
@@ -126,7 +127,11 @@ const LEADER: &[Hint] = &[
     h("u", "+ui toggles"),
 ];
 
+const LEADER_TABS: &[Hint] = &[h("j", "Go to a tab by its letter")];
+
 const LEADER_FIND: &[Hint] = &[
+    h("f", "Files in the library"),
+    h("b", "Files in this folder"),
     h("h", "Headings"),
     h("g", "Figure and table captions"),
     h("c", "Citations"),
@@ -264,6 +269,7 @@ pub fn hints(kind: PendingKind, mode: KeyMode) -> &'static [Hint] {
         PendingKind::Leader { group } => match group {
             None => LEADER,
             Some('f') => LEADER_FIND,
+            Some('b') => LEADER_TABS,
             Some('r') => LEADER_READ,
             Some('y') => LEADER_YANK,
             Some('w') => LEADER_WINDOW,

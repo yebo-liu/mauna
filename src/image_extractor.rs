@@ -51,9 +51,13 @@ impl ImageFormat {
 }
 
 impl ImageExtractor {
-    /// Create a new image extractor with a temporary directory
+    /// Create a new image extractor with a temporary directory of its own:
+    /// two Word files both name a picture `rId5.png`.
     pub fn new() -> Result<Self> {
-        let temp_dir = run_dir();
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let temp_dir = run_dir().join(n.to_string());
         fs::create_dir_all(&temp_dir)?;
 
         Ok(Self {
@@ -232,8 +236,8 @@ impl ImageExtractor {
     }
 }
 
-/// This process's folder for extracted figures, so two mauna windows (or two
-/// documents that both contain image1.png) never overwrite each other's files.
+/// This process's folder for extracted figures, so two mauna windows never
+/// overwrite each other's files. Each extractor has its own folder inside.
 pub fn run_dir() -> PathBuf {
     std::env::temp_dir()
         .join("mauna_images")
@@ -360,6 +364,20 @@ impl Drop for ImageExtractor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn documents_do_not_share_pictures() {
+        let mut a = ImageExtractor::new().unwrap();
+        let mut b = ImageExtractor::new().unwrap();
+        for (x, bytes) in [(&mut a, b"one"), (&mut b, b"two")] {
+            x.extract_from_parts([("rId5", "word/media/image1.png", &bytes[..])])
+                .unwrap();
+        }
+        assert_eq!(a.get_image_data("rId5").unwrap(), b"one");
+        assert_eq!(b.get_image_data("rId5").unwrap(), b"two");
+        a.cleanup().unwrap();
+        b.cleanup().unwrap();
+    }
 
     #[test]
     fn test_image_relationships_and_targets() {

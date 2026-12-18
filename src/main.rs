@@ -31,9 +31,9 @@ mod zotero;
     long_about = "Beautiful .docx viewing in your terminal"
 )]
 struct Cli {
-    /// Input document file (.docx)
+    /// Documents to open, each in a tab (.docx, .doc)
     #[arg(value_name = "FILE")]
-    file: Option<PathBuf>,
+    files: Vec<PathBuf>,
 
     /// Start with outline view
     #[arg(short, long)]
@@ -104,6 +104,17 @@ struct Cli {
     config: Option<ConfigCommands>,
 }
 
+impl Cli {
+    fn image_options(&self) -> document::ImageOptions {
+        document::ImageOptions {
+            enabled: self.images,
+            max_width: self.image_width,
+            max_height: self.image_height,
+            scale: self.image_scale,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum ConfigCommands {
     /// Set configuration value
@@ -157,32 +168,35 @@ async fn main() -> Result<()> {
 
     let cfg = config::Config::load()?;
 
-    let file_path = cli
-        .file
-        .clone()
-        .ok_or_else(|| anyhow::anyhow!("Please provide a document file to view"))?;
-
-    if !file_path.exists() {
-        anyhow::bail!("File not found: {}", file_path.display());
+    if cli.files.is_empty() {
+        anyhow::bail!("Please provide a document file to view");
+    }
+    if cli.files.len() > 1 {
+        if cli.export.is_some() {
+            anyhow::bail!("--export takes one file");
+        }
+        if cli.extract_images.is_some() {
+            anyhow::bail!("--extract-images takes one file");
+        }
     }
 
     // Figures: --images, or [display] images = true in config (viewer only, so
     // exports stay unchanged); --no-images wins over both.
     cli.images = !cli.no_images && (cli.images || (cfg.display.images && cli.export.is_none()));
 
-    let image_options = document::ImageOptions {
-        enabled: cli.images,
-        max_width: cli.image_width,
-        max_height: cli.image_height,
-        scale: cli.image_scale,
+    // The first document that can be read; the viewer loads those after it.
+    let mut rest = cli.files.clone().into_iter();
+    let mut failed = Vec::new();
+    let (file_path, document) = loop {
+        let Some(path) = rest.next() else {
+            anyhow::bail!("{}", failed.join("\n"));
+        };
+        match load(&path, cli.image_options()).await {
+            Ok(document) => break (path, document),
+            Err(e) if cli.files.len() == 1 => return Err(e),
+            Err(e) => failed.push(format!("{}: {e}", path.display())),
+        }
     };
-
-    // Run CPU-intensive document loading on a blocking thread
-    let file_path_clone = file_path.clone();
-    let document = tokio::task::spawn_blocking(move || {
-        document::load_document(&file_path_clone, image_options)
-    })
-    .await??;
     if cli.export.is_some() {
         if let Some(note) = document::convert::notice(&file_path) {
             eprintln!("mauna: {note}");
@@ -250,9 +264,26 @@ async fn main() -> Result<()> {
 
     // Start terminal UI; the figures extracted for it are only needed while it runs
     // The viewer reads tracked changes through its review mode.
-    let result = ui::run_viewer(document, &cli, &cfg).await;
+    let opening = ui::Opening {
+        document,
+        rest: rest.collect(),
+        failed,
+    };
+    let result = ui::run_viewer(opening, &cli, &cfg).await;
     image_extractor::remove_run_dir();
     result?;
 
     Ok(())
+}
+
+/// Load `path` on a blocking thread (parsing is CPU-intensive).
+async fn load(
+    path: &std::path::Path,
+    options: document::ImageOptions,
+) -> Result<document::Document> {
+    if !path.exists() {
+        anyhow::bail!("File not found: {}", path.display());
+    }
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || document::load_document(&path, options)).await?
 }

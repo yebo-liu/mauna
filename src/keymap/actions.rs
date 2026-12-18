@@ -26,6 +26,10 @@ pub enum Action {
     Copy,
     Quit,
     Escape,
+    NextTab,
+    PreviousTab,
+    FindFile,
+    FindInFolder,
 
     // Outline-specific
     OutlineSelect,
@@ -57,6 +61,10 @@ impl FromStr for Action {
             "copy" => Ok(Action::Copy),
             "quit" => Ok(Action::Quit),
             "escape" => Ok(Action::Escape),
+            "next_tab" => Ok(Action::NextTab),
+            "previous_tab" => Ok(Action::PreviousTab),
+            "find_file" => Ok(Action::FindFile),
+            "find_in_folder" => Ok(Action::FindInFolder),
             "outline_select" => Ok(Action::OutlineSelect),
             "search_delete_char" => Ok(Action::SearchDeleteChar),
             "search_submit" => Ok(Action::SearchSubmit),

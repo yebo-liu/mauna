@@ -698,8 +698,8 @@ impl App {
 
     /// Jump to a cited work's entry in the reference list.
     fn goto_reference(&mut self, item: &CitedItem) {
-        match review::bibliography_entry(&self.document, &self.layout, item) {
-            Some(t) => self.reader.goto_text(&self.layout, t, true),
+        match review::bibliography_entry(&self.tab.document, &self.tab.layout, item) {
+            Some(t) => self.tab.reader.goto_text(&self.tab.layout, t, true),
             None => self.message = Some("Not found in the reference list".into()),
         }
     }
@@ -707,32 +707,33 @@ impl App {
     /// `gd`: from a citation to its reference-list entry, from a note
     /// reference to the note.
     fn goto_target(&mut self) {
-        let t = self.layout.text_pos(self.reader.cursor);
-        for a in review::at(&self.layout, t) {
+        let t = self.tab.layout.text_pos(self.tab.reader.cursor);
+        for a in review::at(&self.tab.layout, t) {
             match a.kind {
                 AnchorKind::Note => {
-                    if let Some(to) = review::note_entry(&self.document, &self.layout, a.id) {
-                        self.reader.goto_text(&self.layout, to, true);
+                    if let Some(to) = review::note_entry(&self.tab.document, &self.tab.layout, a.id)
+                    {
+                        self.tab.reader.goto_text(&self.tab.layout, to, true);
                         return;
                     }
                 }
                 AnchorKind::Citation => {
-                    let Some(c) = self.document.citations.get(a.id) else {
+                    let Some(c) = self.tab.document.citations.get(a.id) else {
                         continue;
                     };
                     if c.bibliography {
                         continue;
                     }
                     let found = c.items.iter().find_map(|item| {
-                        review::bibliography_entry(&self.document, &self.layout, item)
+                        review::bibliography_entry(&self.tab.document, &self.tab.layout, item)
                     });
                     match found {
-                        Some(to) => self.reader.goto_text(&self.layout, to, true),
+                        Some(to) => self.tab.reader.goto_text(&self.tab.layout, to, true),
                         None => self.message = Some("Not found in the reference list".into()),
                     }
                     return;
                 }
-                AnchorKind::Link if self.layout.links[a.id].starts_with('#') => {
+                AnchorKind::Link if self.tab.layout.links[a.id].starts_with('#') => {
                     self.message = Some("Links to bookmarks are not followed yet".into());
                     return;
                 }
@@ -744,11 +745,12 @@ impl App {
 
     /// `gz`: the cited work in Zotero; with several works, choose in the popup.
     fn open_in_zotero(&mut self) {
-        let t = self.layout.text_pos(self.reader.cursor);
-        let anchors = review::at(&self.layout, t);
+        let t = self.tab.layout.text_pos(self.tab.reader.cursor);
+        let anchors = review::at(&self.tab.layout, t);
         let citation = anchors.iter().find(|a| {
             a.kind == AnchorKind::Citation
                 && self
+                    .tab
                     .document
                     .citations
                     .get(a.id)
@@ -758,12 +760,12 @@ impl App {
             self.message = Some("No cited work here".into());
             return;
         };
-        let items = &self.document.citations[a.id].items;
+        let items = &self.tab.document.citations[a.id].items;
         if items.len() == 1 {
             let item = items[0].clone();
             return self.zotero_open(&item);
         }
-        self.popup = popup(&self.document, &self.layout, &[*a]);
+        self.tab.popup = popup(&self.tab.document, &self.tab.layout, &[*a]);
         self.message = Some("Choose a work with j/k, then z".into());
     }
 
@@ -771,7 +773,7 @@ impl App {
     pub(super) fn app_command(&mut self, cmd: Command) {
         match cmd {
             Command::CycleReview => {
-                let next = match self.review {
+                let next = match self.tab.review {
                     ViewMode::Markup => ViewMode::Final,
                     ViewMode::Final => ViewMode::Original,
                     ViewMode::Original => ViewMode::Markup,
@@ -781,21 +783,21 @@ impl App {
             }
             Command::ToggleSidebar => self.toggle_sidebar(),
             Command::Popup => {
-                let t = self.layout.text_pos(self.reader.cursor);
-                let anchors = review::at(&self.layout, t);
-                match popup(&self.document, &self.layout, &anchors) {
-                    Some(p) => self.popup = Some(p),
+                let t = self.tab.layout.text_pos(self.tab.reader.cursor);
+                let anchors = review::at(&self.tab.layout, t);
+                match popup(&self.tab.document, &self.tab.layout, &anchors) {
+                    Some(p) => self.tab.popup = Some(p),
                     None => self.message = Some("Nothing to show here".into()),
                 }
             }
             Command::OpenLink => {
-                let t = self.layout.text_pos(self.reader.cursor);
-                let anchors = review::at(&self.layout, t);
+                let t = self.tab.layout.text_pos(self.tab.reader.cursor);
+                let anchors = review::at(&self.tab.layout, t);
                 // A citation of several works that can be opened: choose one.
                 let choice = anchors.iter().find(|a| {
                     a.kind == AnchorKind::Link
                         || (a.kind == AnchorKind::Citation
-                            && self.document.citations.get(a.id).is_some_and(|c| {
+                            && self.tab.document.citations.get(a.id).is_some_and(|c| {
                                 c.items
                                     .iter()
                                     .filter(|i| i.doi.is_some() || i.url.is_some())
@@ -804,11 +806,11 @@ impl App {
                             }))
                 });
                 if let Some(a) = choice.filter(|a| a.kind == AnchorKind::Citation) {
-                    self.popup = popup(&self.document, &self.layout, &[*a]);
+                    self.tab.popup = popup(&self.tab.document, &self.tab.layout, &[*a]);
                     self.message = Some("Choose a work with j/k, then Enter".into());
                     return;
                 }
-                match open_target(&self.document, &self.layout, &anchors) {
+                match open_target(&self.tab.document, &self.tab.layout, &anchors) {
                     Some(url) if url.starts_with('#') => {
                         self.message = Some(format!("Link inside the document: {url}"))
                     }
@@ -834,7 +836,7 @@ impl App {
     /// action. A link opens, a citation, comment, change or note shows its
     /// details, anything else comes to the top of the screen.
     fn activate(&mut self) {
-        let Some((sel, _)) = self.reader.selected(&self.layout) else {
+        let Some((sel, _)) = self.tab.reader.selected(&self.tab.layout) else {
             self.message = Some("Nothing selected: ]a ]r ]f ]s or f select something".into());
             return;
         };
@@ -844,12 +846,12 @@ impl App {
                 ReviewKind::Citation | ReviewKind::Comment | ReviewKind::Change | ReviewKind::Note,
             ) => self.app_command(Command::Popup),
             _ => {
-                self.reader.preview(&self.layout, sel.at);
-                if self.reader.refold {
+                self.tab.reader.preview(&self.tab.layout, sel.at);
+                if self.tab.reader.refold {
                     self.sync_layout();
-                    self.reader.preview(&self.layout, sel.at);
+                    self.tab.reader.preview(&self.tab.layout, sel.at);
                 }
-                self.reader.park(&self.layout);
+                self.tab.reader.park(&self.tab.layout);
             }
         }
     }
@@ -857,11 +859,11 @@ impl App {
     /// `y` / `yy` in normal mode: copy the selected item, or the paragraph at
     /// the top of the screen when nothing is selected.
     fn yank_item(&mut self, comment_only: bool) {
-        let l = &self.layout;
-        let text = match self.reader.selected(l) {
-            Some((sel, anchors)) => item_text(&self.document, l, sel, &anchors, comment_only),
+        let l = &self.tab.layout;
+        let text = match self.tab.reader.selected(l) {
+            Some((sel, anchors)) => item_text(&self.tab.document, l, sel, &anchors, comment_only),
             None => {
-                let at = l.text_pos(self.reader.cursor);
+                let at = l.text_pos(self.tab.reader.cursor);
                 l.blocks
                     .get(at.block)
                     .map(|b| b.text.trim().to_string())
@@ -883,27 +885,27 @@ impl App {
     /// Read the document as `mode`. Element and block indices do not change
     /// between modes, so the cursor, marks and folds stay put.
     pub(super) fn set_review(&mut self, mode: ViewMode) {
-        if mode == self.review {
+        if mode == self.tab.review {
             return;
         }
-        self.review = mode;
+        self.tab.review = mode;
         // Character positions differ between views: the selection would
         // point at other text.
-        self.reader.selection = None;
-        self.document = derive(&self.source, mode);
-        self.relayout_needed = true;
+        self.tab.reader.selection = None;
+        self.tab.document = derive(&self.tab.source, mode);
+        self.tab.relayout_needed = true;
     }
 
     fn toggle_sidebar(&mut self) {
-        if self.sidebar.take().is_some() {
+        if self.tab.sidebar.take().is_some() {
             return;
         }
         let tab = Tab::ALL
             .into_iter()
-            .find(|&t| count(&self.document, &self.layout, t) > 0);
+            .find(|&t| count(&self.tab.document, &self.tab.layout, t) > 0);
         match tab {
             Some(tab) => {
-                self.sidebar = Some(Sidebar {
+                self.tab.sidebar = Some(Sidebar {
                     tab,
                     selected: 0,
                     focused: false,
@@ -919,22 +921,23 @@ impl App {
 
     /// Show the sidebar on `tab`; again on the same tab hides it.
     pub(super) fn sidebar_on(&mut self, tab: Tab) {
-        if self.sidebar.as_ref().is_some_and(|s| s.tab == tab) {
-            self.sidebar = None;
+        if self.tab.sidebar.as_ref().is_some_and(|s| s.tab == tab) {
+            self.tab.sidebar = None;
             return;
         }
-        if count(&self.document, &self.layout, tab) == 0 {
+        if count(&self.tab.document, &self.tab.layout, tab) == 0 {
             self.message = Some(format!("No {} here", tab.name().to_lowercase()));
             return;
         }
-        let t = self.layout.text_pos(self.reader.cursor);
+        let t = self.tab.layout.text_pos(self.tab.reader.cursor);
         let anchors = self
+            .tab
             .layout
             .anchors
             .iter()
-            .filter(|a| tab.takes(&self.document, a))
+            .filter(|a| tab.takes(&self.tab.document, a))
             .copied();
-        self.sidebar = Some(Sidebar {
+        self.tab.sidebar = Some(Sidebar {
             tab,
             selected: current(anchors, t),
             focused: false,
@@ -945,21 +948,21 @@ impl App {
 
     /// The full references of the works cited under the cursor.
     pub(super) fn cited_references(&self) -> Vec<String> {
-        let t = self.layout.text_pos(self.reader.cursor);
-        review::at(&self.layout, t)
+        let t = self.tab.layout.text_pos(self.tab.reader.cursor);
+        review::at(&self.tab.layout, t)
             .iter()
             .filter(|a| a.kind == AnchorKind::Citation)
-            .filter_map(|a| self.document.citations.get(a.id))
+            .filter_map(|a| self.tab.document.citations.get(a.id))
             .flat_map(|c| c.items.iter().map(reference))
             .collect()
     }
 
     fn window(&mut self, w: WindowCmd) {
         if w == WindowCmd::Close {
-            self.sidebar = None;
+            self.tab.sidebar = None;
             return;
         }
-        let Some(s) = &mut self.sidebar else {
+        let Some(s) = &mut self.tab.sidebar else {
             if w != WindowCmd::Left {
                 self.message = Some("No sidebar (R opens it)".into());
             }
@@ -979,7 +982,7 @@ impl App {
 
     /// A key for the popup; it always takes the key.
     pub(super) fn popup_key(&mut self, key: KeyEvent) {
-        let Some(p) = &mut self.popup else { return };
+        let Some(p) = &mut self.tab.popup else { return };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if !p.works.is_empty() {
             let item = p.works[p.selected.min(p.works.len() - 1)].clone();
@@ -995,19 +998,19 @@ impl App {
                     return;
                 }
                 KeyCode::Enter | KeyCode::Char('o' | 'x') => {
-                    self.popup = None;
+                    self.tab.popup = None;
                     return self.open_work(&item);
                 }
                 KeyCode::Char('z') => {
-                    self.popup = None;
+                    self.tab.popup = None;
                     return self.zotero_open(&item);
                 }
                 KeyCode::Char('d') if !ctrl => {
-                    self.popup = None;
+                    self.tab.popup = None;
                     return self.goto_reference(&item);
                 }
                 KeyCode::Char('y') => {
-                    self.popup = None;
+                    self.tab.popup = None;
                     let text = reference(&item);
                     self.message = Some(match self.copy(&text) {
                         Ok(()) => "Copied the reference".into(),
@@ -1018,33 +1021,33 @@ impl App {
                 _ => {}
             }
         }
-        let Some(p) = &mut self.popup else { return };
+        let Some(p) = &mut self.tab.popup else { return };
         match key.code {
             KeyCode::Char('j') | KeyCode::Down => p.scroll = p.scroll.saturating_add(1),
             KeyCode::Char('k') | KeyCode::Up => p.scroll = p.scroll.saturating_sub(1),
             KeyCode::Char('d') if ctrl => p.scroll = p.scroll.saturating_add(10),
             KeyCode::Char('u') if ctrl => p.scroll = p.scroll.saturating_sub(10),
             KeyCode::Char('g') => p.scroll = 0,
-            _ => self.popup = None,
+            _ => self.tab.popup = None,
         }
     }
 
     /// A key while the sidebar has focus.
     pub(super) fn sidebar_key(&mut self, key: KeyEvent) -> bool {
         let width = self.sidebar_inner_width();
-        let Some(s) = &mut self.sidebar else {
+        let Some(s) = &mut self.tab.sidebar else {
             return false;
         };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if std::mem::take(&mut s.ctrl_w) {
             match key.code {
                 KeyCode::Char('w' | 'h' | 'p') => s.focused = false,
-                KeyCode::Char('c' | 'q' | 'o') => self.sidebar = None,
+                KeyCode::Char('c' | 'q' | 'o') => self.tab.sidebar = None,
                 _ => {}
             }
             return false;
         }
-        let list = entries(&self.document, &self.layout, s.tab, width);
+        let list = entries(&self.tab.document, &self.tab.layout, s.tab, width);
         let last = list.len().saturating_sub(1);
         match key.code {
             KeyCode::Char('w') if ctrl => s.ctrl_w = true,
@@ -1066,16 +1069,16 @@ impl App {
             KeyCode::Enter | KeyCode::Char('o') | KeyCode::Char(' ') => {
                 if let Some(e) = list.get(s.selected) {
                     let at = e.anchor.start;
-                    self.reader.goto_text(&self.layout, at, true);
+                    self.tab.reader.goto_text(&self.tab.layout, at, true);
                 }
             }
             KeyCode::Char('K') => {
                 if let Some(e) = list.get(s.selected) {
-                    self.popup = popup(&self.document, &self.layout, &[e.anchor]);
+                    self.tab.popup = popup(&self.tab.document, &self.tab.layout, &[e.anchor]);
                 }
             }
             KeyCode::Esc => s.focused = false,
-            KeyCode::Char('q') | KeyCode::Char('R') => self.sidebar = None,
+            KeyCode::Char('q') | KeyCode::Char('R') => self.tab.sidebar = None,
             KeyCode::Char(':') => {
                 s.focused = false;
                 self.cmdline = Some(super::CmdLine::default());
@@ -1088,24 +1091,24 @@ impl App {
     /// A click at screen cell (`x`, `y`): over a sidebar entry, move the
     /// text cursor to it. True when the click was on the sidebar.
     pub(super) fn sidebar_click(&mut self, x: u16, y: u16) -> bool {
-        let area = self.sidebar_area;
-        if self.sidebar.is_none() || !area.contains(ratatui::layout::Position { x, y }) {
+        let area = self.tab.sidebar_area;
+        if self.tab.sidebar.is_none() || !area.contains(ratatui::layout::Position { x, y }) {
             return false;
         }
         let width = self.sidebar_inner_width();
-        let Some(s) = &mut self.sidebar else {
+        let Some(s) = &mut self.tab.sidebar else {
             return false;
         };
         // Below the border and the tab row.
         let Some(mut row) = y.checked_sub(area.y + 2).map(usize::from) else {
             return true;
         };
-        let list = entries(&self.document, &self.layout, s.tab, width);
+        let list = entries(&self.tab.document, &self.tab.layout, s.tab, width);
         for (i, e) in list.iter().enumerate().skip(s.state.offset()) {
             if row < e.lines.len() {
                 s.selected = i;
                 let at = e.anchor.start;
-                self.reader.goto_text(&self.layout, at, true);
+                self.tab.reader.goto_text(&self.tab.layout, at, true);
                 return true;
             }
             row -= e.lines.len();
@@ -1114,8 +1117,10 @@ impl App {
     }
 
     fn switch_tab(&mut self, forward: bool) {
-        let t = self.layout.text_pos(self.reader.cursor);
-        let Some(s) = &mut self.sidebar else { return };
+        let t = self.tab.layout.text_pos(self.tab.reader.cursor);
+        let Some(s) = &mut self.tab.sidebar else {
+            return;
+        };
         let i = Tab::ALL.iter().position(|&x| x == s.tab).unwrap_or(0);
         for step in 1..=Tab::ALL.len() {
             let j = if forward {
@@ -1124,13 +1129,14 @@ impl App {
                 (i + Tab::ALL.len() - step) % Tab::ALL.len()
             };
             let tab = Tab::ALL[j];
-            if count(&self.document, &self.layout, tab) > 0 {
+            if count(&self.tab.document, &self.tab.layout, tab) > 0 {
                 s.tab = tab;
                 let anchors = self
+                    .tab
                     .layout
                     .anchors
                     .iter()
-                    .filter(|a| tab.takes(&self.document, a))
+                    .filter(|a| tab.takes(&self.tab.document, a))
                     .copied();
                 s.selected = current(anchors, t);
                 s.state = ListState::default();
@@ -1141,16 +1147,18 @@ impl App {
 
     /// Columns inside the sidebar's border.
     fn sidebar_inner_width(&self) -> usize {
-        self.sidebar_area.width.saturating_sub(2).max(1) as usize
+        self.tab.sidebar_area.width.saturating_sub(2).max(1) as usize
     }
 
     pub(super) fn draw_sidebar(&mut self, f: &mut Frame, area: Rect) {
-        self.sidebar_area = area;
+        self.tab.sidebar_area = area;
         let width = self.sidebar_inner_width();
-        let t = self.layout.text_pos(self.reader.cursor);
-        let doc = &self.document;
-        let l = &self.layout;
-        let Some(s) = &mut self.sidebar else { return };
+        let t = self.tab.layout.text_pos(self.tab.reader.cursor);
+        let doc = &self.tab.document;
+        let l = &self.tab.layout;
+        let Some(s) = &mut self.tab.sidebar else {
+            return;
+        };
         let list = entries(doc, l, s.tab, width);
         let selected = if s.focused {
             s.selected.min(list.len().saturating_sub(1))
@@ -1225,8 +1233,13 @@ impl App {
     }
 
     pub(super) fn draw_popup(&mut self, f: &mut Frame, area: Rect) {
-        let cursor_row = self.reader.cursor.line.saturating_sub(self.reader.top) as u16;
-        let Some(p) = &mut self.popup else { return };
+        let cursor_row = self
+            .tab
+            .reader
+            .cursor
+            .line
+            .saturating_sub(self.tab.reader.top) as u16;
+        let Some(p) = &mut self.tab.popup else { return };
         let width = area.width.saturating_sub(4).clamp(20, 84);
         let inner_w = width.saturating_sub(2).max(1) as usize;
         let needed: usize = p

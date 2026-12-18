@@ -373,6 +373,8 @@ fn normal_key(key: Key, count: Option<usize>) -> Option<Action> {
             'V' => Cmd(Command::Flash { visual: true }),
             ':' => Cmd(Command::CommandLine),
             'R' => Cmd(Command::ToggleSidebar),
+            'J' => Cmd(Command::Leader(LeaderCmd::PreviousTab)),
+            'K' => Cmd(Command::Leader(LeaderCmd::NextTab)),
             'o' => Cmd(Command::ToggleOutline),
             ' ' => Pre(Prefix::Leader(None)),
             '/' => Cmd(Command::StartSearch { forward: true }),
@@ -635,8 +637,10 @@ fn leader(group: Option<char>, c: char) -> Option<Action> {
         (None, 'o') => run(L::OpenFile),
         (None, 'q') => Cmd(Command::Quit),
         (None, 'p') => run(L::Settings),
-        (None, 'f' | 'r' | 'y' | 'w' | 'z' | 'u') => Pre(Prefix::Leader(Some(c))),
+        (None, 'f' | 'b' | 'r' | 'y' | 'w' | 'z' | 'u') => Pre(Prefix::Leader(Some(c))),
 
+        (Some('f'), 'f') => run(L::FindFile),
+        (Some('f'), 'b') => run(L::FindInFolder),
         (Some('f'), 'h') => pick(PickKind::Headings),
         (Some('f'), 'g') => pick(PickKind::Captions),
         (Some('f'), 'c') => pick(PickKind::Citations),
@@ -648,6 +652,8 @@ fn leader(group: Option<char>, c: char) -> Option<Action> {
         (Some('f'), '/') => pick(PickKind::Text),
         (Some('f'), 'w') => run(L::GrepWord),
         (Some('f'), 'r') => run(L::Resume),
+
+        (Some('b'), 'j') => run(L::PickTab),
 
         (Some('r'), 'r') => Cmd(Command::CycleReview),
         (Some('r'), 'm') => run(L::SetReview(ReviewMode::Markup)),
@@ -1278,8 +1284,16 @@ mod tests {
             last_key_in(KeyMode::Normal, ctrl('d')),
             sc(Scroll::HalfDown, None)
         );
+        // Tabs, as in the plugin; a cursor keeps vim's `K`.
+        let tab = |t| cmd(Command::Leader(t));
+        assert_eq!(n("J"), tab(LeaderCmd::PreviousTab));
+        assert_eq!(n("K"), tab(LeaderCmd::NextTab));
+        assert_eq!(n(" bj"), tab(LeaderCmd::PickTab));
+        assert_eq!(n(" ff"), tab(LeaderCmd::FindFile));
+        assert_eq!(n(" fb"), tab(LeaderCmd::FindInFolder));
+        assert_eq!(last_key_in(KeyMode::Cursor, key('K')), cmd(Command::Popup));
         // Cursor motions and the old keys are not normal mode's.
-        for s in ["w", "e", "b", "0", "$", "H", "K", "s", "S", "u", "ge", "x"] {
+        for s in ["w", "e", "b", "0", "$", "H", "s", "S", "u", "ge", "x"] {
             assert_eq!(n(s), Feed::Ignored, "{s:?}");
         }
     }

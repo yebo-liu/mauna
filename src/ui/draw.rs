@@ -21,18 +21,23 @@ use crate::vim::VisualKind;
 use crate::widgets::ReaderView;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
+    // The tab bar: with two or more tabs, on a screen with room for text.
+    let bar = u16::from(app.tab_count() > 1 && f.area().height > 5);
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
+            Constraint::Length(bar),
             Constraint::Min(1),
             Constraint::Length(1),
             Constraint::Length(1),
         ])
         .split(f.area());
+    app.draw_tabs(f, rows[0]);
+    let rows = &rows[1..];
 
-    match app.view {
+    match app.tab.view {
         View::Document => {
-            let side = if app.sidebar.is_some() {
+            let side = if app.tab.sidebar.is_some() {
                 super::review::sidebar_width(rows[0].width)
             } else {
                 0
@@ -75,7 +80,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         panel.render(area, f.buffer_mut());
     }
 
-    if app.popup.is_some() {
+    if app.tab.popup.is_some() {
         app.draw_popup(f, app.text_area);
     }
 
@@ -91,11 +96,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 /// The selected item, drawn reversed while reading: its anchor, or the
 /// line it starts on (a heading, a caption).
 fn item_range(app: &App) -> Option<(Pos, Pos, VisualKind)> {
-    if !app.vim || app.reader.mode != Mode::Normal {
+    if !app.vim || app.tab.reader.mode != Mode::Normal {
         return None;
     }
-    let l = &app.layout;
-    let (sel, anchors) = app.reader.selected(l)?;
+    let l = &app.tab.layout;
+    let (sel, anchors) = app.tab.reader.selected(l)?;
     Some(match anchors.first() {
         Some(a) => (l.screen_pos(a.start), l.screen_pos(a.end), VisualKind::Char),
         None => {
@@ -137,12 +142,12 @@ fn draw_numbers(f: &mut Frame, area: Rect, app: &App, top: usize) {
     }
     // Relative numbers count from the top line while reading, from the
     // cursor once it shows.
-    let cursor = if app.vim && app.reader.mode == Mode::Normal {
+    let cursor = if app.vim && app.tab.reader.mode == Mode::Normal {
         top
     } else {
-        app.reader.cursor.line
+        app.tab.reader.cursor.line
     };
-    let total = app.layout.lines.len();
+    let total = app.tab.layout.lines.len();
     let dim = Style::default().fg(Color::DarkGray);
     let here = Style::default()
         .fg(Color::Yellow)
@@ -176,7 +181,7 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
     // The number column: left of the text column when there is room,
     // else taken from it.
     let gutter = (app.number || app.relative_number).then(|| {
-        let width = gutter_width(app.layout.lines.len());
+        let width = gutter_width(app.tab.layout.lines.len());
         if text.x < area.x + width {
             let take = width.min(text.width.saturating_sub(1));
             text.x += take;
@@ -192,8 +197,8 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
     app.ensure_layout(text);
 
     let top = app.display_top();
-    let l = &app.layout;
-    let r = &app.reader;
+    let l = &app.tab.layout;
+    let r = &app.tab.reader;
     let labels: Vec<(Pos, char)> = r
         .labels
         .as_ref()
@@ -217,12 +222,18 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
     if let Some(g) = gutter {
         draw_numbers(f, g, app, top);
     }
-    if app.anim.is_none() {
-        app.figures.draw(f, &app.layout, &slots);
+    if app.tab.anim.is_none() {
+        app.tab.figures.draw(f, &app.tab.layout, &slots);
     }
 
     let mut bar = ScrollbarState::default()
-        .content_length(app.layout.lines.len().saturating_sub(text.height as usize))
+        .content_length(
+            app.tab
+                .layout
+                .lines
+                .len()
+                .saturating_sub(text.height as usize),
+        )
         .position(top);
     f.render_stateful_widget(
         Scrollbar::default()
@@ -233,10 +244,11 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
         &mut bar,
     );
 
-    let c = app.reader.cursor;
-    let typing = app.reader.mode == Mode::Prompt || app.cmdline.is_some() || app.picker.is_some();
-    let hidden = app.vim && matches!(app.reader.mode, Mode::Normal | Mode::Label);
-    if app.anim.is_none() && !app.show_help && !typing && !hidden && c.line >= top {
+    let c = app.tab.reader.cursor;
+    let typing =
+        app.tab.reader.mode == Mode::Prompt || app.cmdline.is_some() || app.picker.is_some();
+    let hidden = app.vim && matches!(app.tab.reader.mode, Mode::Normal | Mode::Label);
+    if app.tab.anim.is_none() && !app.show_help && !typing && !hidden && c.line >= top {
         let row = c.line - top;
         if row < text.height as usize && c.col < text.width {
             f.set_cursor_position((text.x + c.col, text.y + row as u16));
@@ -246,6 +258,7 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
 
 fn draw_outline(f: &mut Frame, area: Rect, app: &mut App) {
     let items: Vec<ListItem> = app
+        .tab
         .outline
         .iter()
         .map(|item| {
@@ -262,11 +275,11 @@ fn draw_outline(f: &mut Frame, area: Rect, app: &mut App) {
         )
         .highlight_style(Style::default().bg(Color::Blue).fg(Color::White))
         .highlight_symbol("➤ ");
-    f.render_stateful_widget(list, area, &mut app.outline_state);
+    f.render_stateful_widget(list, area, &mut app.tab.outline_state);
 }
 
 fn draw_status(f: &mut Frame, area: Rect, app: &App) {
-    let (badge, badge_bg) = match (app.view, app.reader.mode) {
+    let (badge, badge_bg) = match (app.tab.view, app.tab.reader.mode) {
         _ if app.picker.is_some() => (" PICK ", Color::Cyan),
         (View::Outline, _) => (" OUTLINE ", Color::Green),
         (
@@ -291,21 +304,22 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
     let base = app.background.status();
 
     let file = app
+        .tab
         .document
         .metadata
         .file_path
         .rsplit('/')
         .next()
         .unwrap_or("");
-    let l = &app.layout;
-    let cursor = app.reader.cursor;
+    let l = &app.tab.layout;
+    let cursor = app.tab.reader.cursor;
     let section = l
         .heading_at(cursor.line)
         .map(|h| format!("  §{}", h.title))
         .unwrap_or_default();
     let total = l.lines.len().max(1);
     // Reading in normal mode: where the screen is. With a cursor: its line.
-    let right = if app.vim && app.reader.mode == Mode::Normal {
+    let right = if app.vim && app.tab.reader.mode == Mode::Normal {
         let top = app.display_top();
         let shown = (top + app.text_area.height as usize).min(total);
         match l.page_of(top) {
@@ -326,8 +340,11 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
     let room = (area.width as usize)
         .saturating_sub(badge.width() + right.width())
         .saturating_sub(1);
-    let review = if app.has_changes {
-        format!(" {} ", super::review::mode_name(app.review).to_uppercase())
+    let review = if app.tab.has_changes {
+        format!(
+            " {} ",
+            super::review::mode_name(app.tab.review).to_uppercase()
+        )
     } else {
         String::new()
     };
@@ -364,14 +381,14 @@ fn draw_message(f: &mut Frame, area: Rect, app: &mut App) {
         f.set_cursor_position((area.x + width.min(area.width.saturating_sub(1)), area.y));
         return;
     }
-    if let Some(p) = &app.reader.search.prompt {
+    if let Some(p) = &app.tab.reader.search.prompt {
         let text = format!("{}{}", if p.forward { '/' } else { '?' }, p.edit.text);
         let width = text.width() as u16;
         f.render_widget(Paragraph::new(text), area);
         f.set_cursor_position((area.x + width.min(area.width.saturating_sub(1)), area.y));
         return;
     }
-    if let Some(s) = &app.reader.labels {
+    if let Some(s) = &app.tab.reader.labels {
         let text = if s.structural {
             "Jump: press a label".to_string()
         } else {

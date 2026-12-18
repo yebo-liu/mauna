@@ -7,8 +7,12 @@
 /// A parsed command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ex {
-    /// `:q[uit][!]`, `:qa[ll][!]`, `:x[it]`, `:exi[t]`, `:wq`, ...
+    /// `:q[uit][!]`, `:x[it]`, `:exi[t]`, `:wq`: close the tab.
     Quit,
+    /// `:qa[ll][!]`, `:quita[ll]`, `:xa[ll]`, `:wqa[ll]`: quit.
+    QuitAll,
+    /// `:e[dit] {file}`: open a file in a tab.
+    Edit(String),
     /// `:{N}`, `:$`
     Line(LineSpec),
     /// `:noh[lsearch]`
@@ -107,6 +111,8 @@ pub fn option(name: &str) -> Option<&'static OptionSpec> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Name {
     Quit,
+    QuitAll,
+    Edit,
     Nohlsearch,
     Set,
     Marks,
@@ -123,13 +129,14 @@ enum Name {
 /// and what it stands for.
 const COMMANDS: &[(&str, usize, Name)] = &[
     ("quit", 1, Name::Quit),
-    ("qall", 2, Name::Quit),
-    ("quitall", 5, Name::Quit),
+    ("qall", 2, Name::QuitAll),
+    ("quitall", 5, Name::QuitAll),
     ("xit", 1, Name::Quit),
-    ("xall", 2, Name::Quit),
+    ("xall", 2, Name::QuitAll),
     ("exit", 3, Name::Quit),
     ("wq", 2, Name::Quit),
-    ("wqall", 3, Name::Quit),
+    ("wqall", 3, Name::QuitAll),
+    ("edit", 1, Name::Edit),
     ("nohlsearch", 3, Name::Nohlsearch),
     ("set", 2, Name::Set),
     ("marks", 5, Name::Marks),
@@ -146,6 +153,7 @@ const COMMANDS: &[(&str, usize, Name)] = &[
 /// The names [`complete`] offers.
 const COMPLETIONS: &[&str] = &[
     "delmarks",
+    "edit",
     "foldclose",
     "foldopen",
     "help",
@@ -214,6 +222,9 @@ pub fn parse(line: &str) -> Result<Ex, String> {
 
     match cmd {
         Name::Quit => no_args().map(|_| Ex::Quit),
+        Name::QuitAll => no_args().map(|_| Ex::QuitAll),
+        Name::Edit if args.is_empty() => Err("E32: No file name".into()),
+        Name::Edit => Ok(Ex::Edit(args.to_string())),
         Name::Nohlsearch => no_bang().and(no_args()).map(|_| Ex::NoHighlight),
         Name::Set => {
             no_bang()?;
@@ -397,13 +408,24 @@ mod tests {
     #[test]
     fn quit_forms() {
         for line in [
-            "q", "qu", "quit", "q!", "quit!", "qa", "qall", "qa!", "quita", "quitall", "x", "xit",
-            "exi", "exit", "wq", "wq!", "xa", "wqa", "wqall", " q ",
+            "q", "qu", "quit", "q!", "quit!", "x", "xit", "exi", "exit", "wq", "wq!", " q ",
         ] {
             assert_eq!(ok(line), Ex::Quit, "{line}");
         }
+        for line in [
+            "qa", "qall", "qa!", "quita", "quitall", "xa", "wqa", "wqall",
+        ] {
+            assert_eq!(ok(line), Ex::QuitAll, "{line}");
+        }
         assert_eq!(err("q now"), "E488: Trailing characters: now");
         assert_eq!(err("ex"), "E492: Not an editor command: ex");
+    }
+
+    #[test]
+    fn edit_takes_the_rest_of_the_line() {
+        assert_eq!(ok("e ~/a b.docx"), Ex::Edit(s("~/a b.docx")));
+        assert_eq!(ok("edit x"), Ex::Edit(s("x")));
+        assert_eq!(err("e"), "E32: No file name");
     }
 
     #[test]
@@ -669,6 +691,7 @@ mod tests {
             complete(""),
             lines(&[
                 "delmarks",
+                "edit",
                 "foldclose",
                 "foldopen",
                 "help",

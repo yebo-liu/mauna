@@ -42,6 +42,17 @@ pub struct DocumentState {
     /// Recent `:` commands, oldest first
     #[serde(default)]
     pub command_history: Vec<String>,
+    /// The start of the text at `pos` and `top_pos`, at each mark and at
+    /// each of `folds`: places are found again by it when the file was
+    /// edited (see `reader::place`).
+    #[serde(default)]
+    pub pos_text: String,
+    #[serde(default)]
+    pub top_text: String,
+    #[serde(default)]
+    pub mark_texts: HashMap<char, String>,
+    #[serde(default)]
+    pub fold_texts: Vec<String>,
 }
 
 impl Default for DocumentState {
@@ -56,8 +67,21 @@ impl Default for DocumentState {
             search_history: Vec::new(),
             folds: Vec::new(),
             command_history: Vec::new(),
+            pos_text: String::new(),
+            top_text: String::new(),
+            mark_texts: HashMap::new(),
+            fold_texts: Vec::new(),
         }
     }
+}
+
+/// The name a document's state is saved under: its absolute path, so that
+/// `paper.docx` and `~/work/paper.docx` share one entry.
+fn key(path: &Path) -> String {
+    std::path::absolute(path)
+        .unwrap_or_else(|_| path.to_path_buf())
+        .to_string_lossy()
+        .to_string()
 }
 
 /// Global state manager for all documents
@@ -112,14 +136,19 @@ impl StateManager {
 
     /// Get state for a document
     pub fn get_state(&self, file_path: &Path) -> Option<DocumentState> {
-        let key = file_path.to_string_lossy().to_string();
-        self.documents.get(&key).cloned()
+        self.documents.get(&key(file_path)).cloned()
+    }
+
+    /// The documents read before and when, in no order.
+    pub fn read_before(&self) -> impl Iterator<Item = (&Path, SystemTime)> {
+        self.documents
+            .iter()
+            .map(|(path, state)| (Path::new(path), state.last_accessed))
     }
 
     /// Update state for a document
     pub fn set_state(&mut self, file_path: &Path, state: DocumentState) {
-        let key = file_path.to_string_lossy().to_string();
-        self.documents.insert(key, state);
+        self.documents.insert(key(file_path), state);
     }
 
     /// Remove old entries that haven't been accessed recently
@@ -159,6 +188,26 @@ mod tests {
     fn test_state_manager_new() {
         let manager = StateManager::new();
         assert_eq!(manager.documents.len(), 0);
+    }
+
+    #[test]
+    fn a_relative_path_is_the_same_document() {
+        let mut manager = StateManager::new();
+        manager.set_state(Path::new("a b.docx"), DocumentState::default());
+        let absolute = std::env::current_dir().unwrap().join("a b.docx");
+        assert!(manager.get_state(&absolute).is_some());
+    }
+
+    #[test]
+    fn state_saved_by_an_older_version_loads() {
+        let old = r#"{"documents":{"/a.docx":{"scroll_offset":3,"last_search":"x",
+            "marks":{"a":{"block":2,"ch":0}},"folds":[4]}}}"#;
+        let manager: StateManager = serde_json::from_str(old).unwrap();
+        let state = manager.get_state(Path::new("/a.docx"));
+        #[cfg(not(windows))]
+        assert_eq!(state.unwrap().folds, vec![4]);
+        #[cfg(windows)]
+        let _ = state;
     }
 
     #[test]
