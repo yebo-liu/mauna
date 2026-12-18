@@ -227,6 +227,9 @@ impl App {
             LeaderCmd::NextTab => self.next_tab(),
             LeaderCmd::PreviousTab => self.previous_tab(),
             LeaderCmd::PickTab => self.label_tabs(),
+            LeaderCmd::TabList => self.open_tab_list(false),
+            LeaderCmd::LastTab => self.last_tab(),
+            LeaderCmd::CloseOtherTabs => self.close_other_tabs(),
             LeaderCmd::FindFile => self.open_finder(super::Scope::Library),
             LeaderCmd::FindInFolder => {
                 let scope = self.this_folder();

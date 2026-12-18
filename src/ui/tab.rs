@@ -67,6 +67,15 @@ pub struct DocTab {
     pub(super) newer: Vec<DocTab>,
     /// The file as it was when it was read.
     pub(super) stamp: Option<Stamp>,
+    pub(super) seat: Seat,
+}
+
+/// Which tab this is, whatever document is in it, and when it was last the
+/// one in front: the higher, the later.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Seat {
+    pub id: u64,
+    pub fronted: u64,
 }
 
 /// When a file was changed, and its size.
@@ -121,6 +130,7 @@ impl DocTab {
             older: Vec::new(),
             newer: Vec::new(),
             stamp: None,
+            seat: Seat::default(),
         }
     }
 
@@ -287,8 +297,70 @@ impl App {
             .chain(&self.after)
     }
 
+    /// A seat for a new tab.
+    pub(super) fn new_seat(&mut self) -> Seat {
+        self.seats += 1;
+        Seat {
+            id: self.seats,
+            fronted: 0,
+        }
+    }
+
+    /// The tab in front is the last one used.
+    pub(super) fn count_front(&mut self) {
+        self.fronted += 1;
+        self.tab.seat.fronted = self.fronted;
+    }
+
+    /// Say so when there is no other tab to go to.
+    pub(super) fn only_one_tab(&mut self) -> bool {
+        let only = self.tab_count() == 1;
+        if only {
+            self.message = Some("Only one tab (Space f f opens a file)".into());
+        }
+        only
+    }
+
+    /// `Space b b`: back to the tab used before this one.
+    pub(super) fn last_tab(&mut self) {
+        if self.only_one_tab() {
+            return;
+        }
+        let here = self.tab.seat.id;
+        let others = self.tabs().enumerate().filter(|(_, t)| t.seat.id != here);
+        if let Some((i, _)) = others.max_by_key(|(_, t)| t.seat.fronted) {
+            self.go_to_tab(i);
+        }
+    }
+
+    /// `Space b o`: close every tab but the one in front.
+    pub(super) fn close_other_tabs(&mut self) {
+        if self.only_one_tab() {
+            return;
+        }
+        let others: Vec<DocTab> = self.before.drain(..).chain(self.after.drain(..)).collect();
+        self.save_tabs(&others.iter().collect::<Vec<_>>());
+        self.message = Some(match others.len() {
+            1 => "Closed the other tab".into(),
+            n => format!("Closed {n} other tabs"),
+        });
+    }
+
     /// Put tab `index` (from the left) in front.
     pub(super) fn go_to_tab(&mut self, index: usize) {
+        self.look_at(index);
+        self.count_front();
+    }
+
+    /// Put the tab with this id in front, without counting it as used.
+    pub(super) fn look_at_tab(&mut self, id: u64) {
+        let found = self.tabs().position(|t| t.seat.id == id);
+        if let Some(index) = found {
+            self.look_at(index);
+        }
+    }
+
+    fn look_at(&mut self, index: usize) {
         let index = index.min(self.tab_count() - 1);
         if index == self.before.len() {
             return;
@@ -327,8 +399,7 @@ impl App {
     }
 
     fn step_tab(&mut self, by: usize) {
-        if self.tab_count() == 1 {
-            self.message = Some("Only one tab (Space f f opens a file)".into());
+        if self.only_one_tab() {
             return;
         }
         self.go_to_tab((self.before.len() + by) % self.tab_count());
@@ -343,6 +414,8 @@ impl App {
         if !old.blank {
             self.before.push(old);
         }
+        self.tab.seat = self.new_seat();
+        self.count_front();
         self.sync_layout();
     }
 
@@ -352,6 +425,7 @@ impl App {
         self.save_tabs(&[&self.tab]);
         tab.reader.scrolloff = self.tab.reader.scrolloff;
         tab.order = self.tab.order;
+        tab.seat = self.tab.seat;
         let mut old = std::mem::replace(&mut self.tab, tab);
         self.tab.older = std::mem::take(&mut old.older);
         old.newer.clear();
@@ -382,6 +456,7 @@ impl App {
         to.newer = std::mem::take(&mut self.tab.newer);
         to.reader.scrolloff = self.tab.reader.scrolloff;
         to.order = self.tab.order;
+        to.seat = self.tab.seat;
         let left = std::mem::replace(&mut self.tab, to);
         match back {
             true => self.tab.newer.push(left),
@@ -393,7 +468,8 @@ impl App {
     }
 
     /// Put `tab` behind the one in front, by its place on the command line.
-    pub(super) fn put_behind(&mut self, tab: DocTab) {
+    pub(super) fn put_behind(&mut self, mut tab: DocTab) {
+        tab.seat = self.new_seat();
         let at = self
             .after
             .iter()
@@ -422,6 +498,10 @@ impl App {
         let scrolloff = self.tab.reader.scrolloff;
         self.tab = next;
         self.tab.reader.scrolloff = scrolloff;
+        // Closed from the list of tabs, the next is only looked at.
+        if self.tab_list.is_none() {
+            self.count_front();
+        }
         self.sync_layout();
         false
     }
@@ -438,11 +518,18 @@ impl App {
 
     /// `Space b j`: show a letter on each tab.
     pub(super) fn label_tabs(&mut self) {
-        if self.tab_count() == 1 {
-            self.message = Some("Only one tab (Space f f opens a file)".into());
-        } else {
+        if self.only_one_tab() {
+            return;
+        }
+        // A name, its letter, the spaces around them and the bar after.
+        let names = self.tab_names();
+        let wide: usize = names.iter().map(|n| n.width().min(MAX_NAME) + 5).sum();
+        let all_fit = wide <= self.tab_bar.width as usize + 1 && names.len() <= LETTERS.len();
+        if all_fit {
             self.tab_letters = true;
             self.message = Some("Tab: press its letter".into());
+        } else {
+            self.open_tab_list(true);
         }
     }
 

@@ -285,9 +285,13 @@ impl App {
 
 /// `text` on one line of `room` columns, with `…` when it is longer.
 fn cut(text: &str, room: usize) -> String {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    cut_end(&text.split_whitespace().collect::<Vec<_>>().join(" "), room)
+}
+
+/// `text` in `room` columns, with `…` when it is longer.
+pub(super) fn cut_end(text: &str, room: usize) -> String {
     if text.width() <= room {
-        return text;
+        return text.to_string();
     }
     let mut out = String::new();
     let mut used = 1;

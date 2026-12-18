@@ -113,6 +113,8 @@ const DELETE_MARK: &[Hint] = &[h("a-z", "Mark to delete")];
 /// The leader menu, `Space`, as in Zotero Vim Plus. Groups start with `+`.
 const LEADER: &[Hint] = &[
     h("/", "All keys"),
+    h(",", "Open tabs"),
+    h("Space", "Find a file"),
     h("e", "Outline"),
     h("m", "Marks"),
     h("o", "Open in its own app (Word, Obsidian)"),
@@ -127,7 +129,12 @@ const LEADER: &[Hint] = &[
     h("u", "+ui toggles"),
 ];
 
-const LEADER_TABS: &[Hint] = &[h("j", "Go to a tab by its letter")];
+const LEADER_TABS: &[Hint] = &[
+    h("j", "Go to a tab by its letter"),
+    h("b", "Back to the last tab"),
+    h("d", "Close this tab"),
+    h("o", "Close the other tabs"),
+];
 
 const LEADER_FIND: &[Hint] = &[
     h("f", "Files in the library"),
@@ -374,7 +381,7 @@ mod tests {
 
     /// The keys a hint stands for.
     fn typed(hint: &Hint) -> String {
-        hint.keys.to_string()
+        hint.keys.replace("Space", " ")
     }
 
     /// Every feed of `keys` typed into a fresh parser in `mode`.

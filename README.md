@@ -160,11 +160,14 @@ There is no cursor while reading: the page scrolls.
 
 | Keys | Action |
 |------|--------|
-| `Space f f` | Find a file in your library folders |
+| `Space f f`, `Space Space` | Find a file in your library folders |
 | `Space f b` | Find a file in this document's folder and below |
+| `Space ,` | The open tabs in a list, the last used first: type to filter, `Enter` goes there, `Ctrl-x` closes one, `Esc` `Esc` returns. The document above shows the one selected |
+| `Space b b` | Back to the tab used before this one |
 | `J` `K`, `Space b j` | Previous / next tab; a letter on every tab to go to one (a click works too) |
+| `Space b o` | Close the other tabs |
 | `:e paper.docx` | Open a path (`Tab` completes it); a folder opens the finder there |
-| `q`, `Space q`, `:q` | Close the tab; on the last one, quit |
+| `q`, `Space q`, `Space b d`, `:q` | Close the tab; on the last one, quit |
 | `:qa` | Quit with every tab |
 
 The finder matches as [fzf](https://github.com/junegunn/fzf) does: type letters of the name in order (`geodyn plu` finds `geodynamics-of-plumes.docx`), words in any order, or a folder's name. `'word` must match exactly, `!word` must not match, `^` and `$` mark the start and end (`.docx$`). Files you read often and lately come first: each opening counts, and counts half as much after a week. `mauna` without a file opens it, and `mauna folder` opens it on that folder.
@@ -215,7 +218,8 @@ Yanked text goes to the system clipboard, or through the terminal (OSC 52) over 
 | `Space z` + key | Zotero and citations: `z` show in Zotero, `o` open the DOI, `d` reference-list entry, `r` where cited, `k` details, `y` copy references, `m` citations missing from the reference list |
 | `Space u` + key | Toggles: `w` text width, `c` colour, `i` pictures, `l` line numbers, `L` relative numbers, `h` search highlights, `S` smooth scrolling, `k` which-key panel |
 | `Space w` + key | Windows: `h` left (outline), `l` right (review sidebar), `w` the other |
-| `Space b j` | Go to a tab by its letter |
+| `Space ,` | Open tabs |
+| `Space b` + key | Tabs: `j` go by letter, `b` the last one, `d` close, `o` close the others |
 | `Space o`, `Space p`, `Space q` | Open the document in Word (the system's app for it), settings, close the tab |
 
 `Space y y` asks [Better BibTeX](https://retorque.re/zotero-better-bibtex/) in the running Zotero. Zotero citations name their item; EndNote, Mendeley and typed citations are matched to your library first, as `gz` does.

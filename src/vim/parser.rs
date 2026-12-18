@@ -632,6 +632,8 @@ fn leader(group: Option<char>, c: char) -> Option<Action> {
     let run = |cmd| Cmd(Command::Leader(cmd));
     let action = match (group, c) {
         (None, '/') => Cmd(Command::ToggleHelp),
+        (None, ',') => run(L::TabList),
+        (None, ' ') => run(L::FindFile),
         (None, 'e') => Cmd(Command::ToggleOutline),
         (None, 'm') => pick(PickKind::Marks),
         (None, 'o') => run(L::OpenFile),
@@ -653,7 +655,11 @@ fn leader(group: Option<char>, c: char) -> Option<Action> {
         (Some('f'), 'w') => run(L::GrepWord),
         (Some('f'), 'r') => run(L::Resume),
 
+        // The plugin has only `j`; the rest are LazyVim's buffer keys.
         (Some('b'), 'j') => run(L::PickTab),
+        (Some('b'), 'b') => run(L::LastTab),
+        (Some('b'), 'd') => Cmd(Command::Quit),
+        (Some('b'), 'o') => run(L::CloseOtherTabs),
 
         (Some('r'), 'r') => Cmd(Command::CycleReview),
         (Some('r'), 'm') => run(L::SetReview(ReviewMode::Markup)),
@@ -1222,8 +1228,8 @@ mod tests {
         assert_eq!(n(" zd"), cmd(Command::GotoTarget));
         assert_eq!(n(" ul"), lead(LeaderCmd::Toggle(UiToggle::Number)));
         assert_eq!(n(" uS"), lead(LeaderCmd::Toggle(UiToggle::SmoothScroll)));
-        // Gone: LazyVim's keys and the old groups.
-        for s in ["  ", " :", " ?", " xx", " cs", " ss", " uz", " s", " !"] {
+        // Gone: the old groups.
+        for s in [" :", " ?", " xx", " cs", " ss", " uz", " s", " !"] {
             assert_eq!(n(s), Feed::Ignored, "{s:?}");
         }
         // The menu works with a cursor too.
@@ -1289,6 +1295,11 @@ mod tests {
         assert_eq!(n("J"), tab(LeaderCmd::PreviousTab));
         assert_eq!(n("K"), tab(LeaderCmd::NextTab));
         assert_eq!(n(" bj"), tab(LeaderCmd::PickTab));
+        assert_eq!(n(" bb"), tab(LeaderCmd::LastTab));
+        assert_eq!(n(" bo"), tab(LeaderCmd::CloseOtherTabs));
+        assert_eq!(n(" bd"), cmd(Command::Quit));
+        assert_eq!(n(" ,"), tab(LeaderCmd::TabList));
+        assert_eq!(n("  "), tab(LeaderCmd::FindFile));
         assert_eq!(n(" ff"), tab(LeaderCmd::FindFile));
         assert_eq!(n(" fb"), tab(LeaderCmd::FindInFolder));
         assert_eq!(last_key_in(KeyMode::Cursor, key('K')), cmd(Command::Popup));

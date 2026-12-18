@@ -169,6 +169,7 @@ impl App {
             || self.reading_aside()
             || self.picker.is_some()
             || self.finder.is_some()
+            || self.tab_list.is_some()
         {
             return false;
         }

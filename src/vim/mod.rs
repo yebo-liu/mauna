@@ -190,6 +190,12 @@ pub enum LeaderCmd {
     PreviousTab,
     /// `Space b j`: a letter on each tab; press one.
     PickTab,
+    /// `Space ,`: the open tabs in a list.
+    TabList,
+    /// `Space b b`: the tab used before this one.
+    LastTab,
+    /// `Space b o`
+    CloseOtherTabs,
     /// `Space f f`: find a file in the library folders.
     FindFile,
     /// `Space f b`: find a file in this document's folder.

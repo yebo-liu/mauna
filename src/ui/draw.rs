@@ -71,6 +71,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.finder.is_some() {
         app.draw_finder(f, rows[0]);
     }
+    if app.tab_list.is_some() {
+        app.draw_tab_list(f, rows[0]);
+    }
 
     if app.show_help {
         draw_help(f, app);
@@ -258,6 +261,7 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
         || app.cmdline.is_some()
         || app.picker.is_some()
         || app.finder.is_some()
+        || app.tab_list.is_some()
         || app.outline_focused();
     let hidden = app.vim && matches!(app.tab.reader.mode, Mode::Normal | Mode::Label);
     if app.tab.anim.is_none() && !app.show_help && !typing && !hidden && c.line >= top {
@@ -272,6 +276,7 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
     let (badge, badge_bg) = match (app.outline_focused(), app.tab.reader.mode) {
         _ if app.picker.is_some() => (" PICK ", Color::Cyan),
         _ if app.finder.is_some() => (" FIND ", Color::Cyan),
+        _ if app.tab_list.is_some() => (" TABS ", Color::Cyan),
         (true, _) => (" OUTLINE ", Color::Green),
         (
             _,
@@ -446,7 +451,7 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "Files",
-        "Space f f find a file   Space f b in this folder   :e path or folder",
+        "Space f f or Space Space find a file   Space f b in this folder   :e path",
     ),
     (
         "",
@@ -454,7 +459,11 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "Tabs",
-        "J K previous/next   Space b j by letter   q close   :qa quit all",
+        "Space , list: type, Enter go, Ctrl-x close   Space b b last tab   J K step",
+    ),
+    (
+        "",
+        "Space b j by letter   q or Space b d close   Space b o others   :qa all",
     ),
     (
         "Outline",

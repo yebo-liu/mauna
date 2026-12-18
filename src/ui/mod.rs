@@ -15,6 +15,7 @@ mod outline;
 mod picker;
 mod review;
 mod tab;
+mod tablist;
 
 use std::collections::HashMap;
 use std::io::{self, Write};
@@ -108,6 +109,11 @@ pub struct App {
     repaint: bool,
     /// A leader-menu list (`Space f h`, ...).
     picker: Option<picker::Picker>,
+    /// The list of open tabs (`Space ,`).
+    tab_list: Option<tablist::TabList>,
+    /// The seats given to tabs, and the times one came to the front.
+    seats: u64,
+    fronted: u64,
     /// The file finder (`Space f f`).
     finder: Option<Finder>,
     /// The files it found before, by where it looked, and where last.
@@ -179,6 +185,9 @@ impl App {
             changed: None,
             repaint: false,
             picker: None,
+            tab_list: None,
+            seats: 0,
+            fronted: 0,
             finder: None,
             found: HashMap::new(),
             last_scope: Scope::Library,
@@ -465,6 +474,10 @@ impl App {
         if self.finder.is_some() {
             return self.finder_key(key);
         }
+        if self.tab_list.is_some() {
+            self.tab_list_key(key);
+            return false;
+        }
         if self.tab.popup.is_some() {
             self.popup_key(key);
             return false;
@@ -624,7 +637,7 @@ impl App {
 
     fn handle_mouse(&mut self, mouse: MouseEvent) {
         self.tab.anim = None;
-        let choosing = self.picker.is_some() || self.finder.is_some();
+        let choosing = self.picker.is_some() || self.finder.is_some() || self.tab_list.is_some();
         if self.cmdline.is_some() || self.tab.reader.mode == Mode::Label || choosing {
             return;
         }

@@ -196,6 +196,7 @@ impl App {
         tab.older = std::mem::take(&mut old.older);
         tab.newer = std::mem::take(&mut old.newer);
         tab.order = old.order;
+        tab.seat = old.seat;
         tab.sidebar = old.sidebar.take();
         tab.last_picker = old.last_picker.take();
         let last = tab.outline.len().checked_sub(1);

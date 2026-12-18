@@ -155,7 +155,7 @@ fn entry(path: PathBuf, modified: Option<std::time::SystemTime>, roots: &[PathBu
 /// A folder as shown and searched: from the name of the root it is under
 /// (`Notes/Research`), so that what lies above the roots matches nothing.
 /// Whole when it is under none, or when two roots have one name.
-fn from_root(folder: &Path, roots: &[PathBuf]) -> String {
+pub(super) fn from_root(folder: &Path, roots: &[PathBuf]) -> String {
     let Some(root) = roots.iter().find(|r| folder.starts_with(r)) else {
         return short(folder);
     };
@@ -343,22 +343,28 @@ impl App {
             .draw(f, area, shown.len(), frames, |row, width| {
                 let e = &entries[shown[row]];
                 let (name, folder) = ranker.hits(e, &query);
-                line(e, &name, &folder, width)
+                let tag = if e.used > 0.0 { "  recent" } else { "" };
+                line(e, &name, &folder, tag, width)
             });
     }
 }
 
-/// `name   folder   recent`, the matched letters lit. A folder too long for
-/// the row loses its start.
-fn line(e: &Entry, name: &[usize], folder: &[usize], width: usize) -> Line<'static> {
-    const RECENT: &str = "  recent";
+/// `name   folder   tag`, the matched letters lit. A folder too long for the
+/// row loses its start, and a tag too long its end.
+pub(super) fn line(
+    e: &Entry,
+    name: &[usize],
+    folder: &[usize],
+    tag: &str,
+    width: usize,
+) -> Line<'static> {
     let dim = Style::default().fg(Color::DarkGray);
     let mut spans = Vec::new();
     lit(&mut spans, &e.name, name, Style::default());
     let column = (width / 2).min(48);
     let gap = column.saturating_sub(e.name.width()).max(2);
     spans.push(Span::raw(" ".repeat(gap)));
-    let tag = if e.used > 0.0 { RECENT } else { "" };
+    let tag = super::outline::cut_end(tag, width / 3);
     let room = width.saturating_sub(e.name.width() + gap + tag.width());
     let mut left = e.folder.width();
     if left <= room {
@@ -428,9 +434,8 @@ mod tests {
     fn a_long_folder_keeps_its_end() {
         let mut e = entry(PathBuf::from("x/paper.docx"), None, &[]);
         e.folder = "/one/two/板块/three/drafts".into();
-        e.used = 1.0;
         let text = |w| {
-            let l = line(&e, &[0], &[5, 22], w);
+            let l = line(&e, &[0], &[5, 22], "  recent", w);
             l.spans
                 .iter()
                 .map(|s| s.content.as_ref())

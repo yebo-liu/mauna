@@ -935,3 +935,134 @@ fn the_outline_can_be_open_from_the_start() {
     s.draw();
     assert!(s.text().contains("Outline") && s.text().contains("text 0.1"));
 }
+
+fn four() -> Screen {
+    Screen::with(vec![long("a"), long("b"), long("c"), long("d")])
+}
+
+#[test]
+fn the_tab_list_goes_back_and_forth() {
+    let mut s = four();
+    s.keys("K20j");
+    assert_eq!(s.front(), "a.docx");
+    // The last used is chosen already, and shown above.
+    s.keys(" ,");
+    assert!(s.text().contains("Tabs 4/4") && s.text().contains("d line 1"));
+    s.keys("\r");
+    assert_eq!(s.front(), "d.docx");
+    s.keys(" ,\r");
+    assert_eq!((s.front(), s.app.tab.reader.top), ("a.docx".into(), 20));
+    s.keys(" bb");
+    assert_eq!(s.front(), "d.docx");
+    s.keys(" bb");
+    assert_eq!(s.front(), "a.docx");
+    // The bar keeps its order.
+    assert_eq!(s.app.tab_names(), ["a.docx", "b.docx", "c.docx", "d.docx"]);
+}
+
+#[test]
+fn looking_through_the_tab_list_changes_nothing() {
+    let mut s = four();
+    s.keys("K");
+    s.keys(" ,\x1bjj");
+    assert_ne!(s.front(), "a.docx");
+    s.keys("\x1b");
+    assert_eq!(s.front(), "a.docx");
+    assert!(s.app.tab_list.is_none());
+    // What was only looked at is not the last used.
+    s.keys(" bb");
+    assert_eq!(s.front(), "d.docx");
+}
+
+#[test]
+fn the_tab_list_is_filtered_by_typing() {
+    let mut s = four();
+    s.keys(" ,b.do");
+    assert!(s.text().contains("Tabs 1/4"), "{}", s.text());
+    s.keys("\r");
+    assert_eq!(s.front(), "b.docx");
+    // Nothing found: the document one came from, and Enter stays there.
+    s.keys(" ,zzz");
+    assert!(s.text().contains("No matches") && s.text().contains("b line 1"));
+    s.keys("\r");
+    assert_eq!(s.front(), "b.docx");
+}
+
+#[test]
+fn closing_tabs_from_the_list() {
+    let mut s = four();
+    s.keys("K ,");
+    let close = Event::Key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
+    s.app.handle_event(close.clone());
+    s.draw();
+    assert_eq!(s.app.tab_names(), ["a.docx", "b.docx", "c.docx"]);
+    assert!(s.app.tab_list.is_some());
+    // The tab one came from can go too; the last one stays.
+    s.keys("a.do");
+    s.app.handle_event(close.clone());
+    assert_eq!(s.app.tab_names(), ["b.docx", "c.docx"]);
+    s.app.handle_event(close.clone());
+    s.draw();
+    assert_eq!(s.app.tab_count(), 2, "nothing matches: nothing closes");
+    s.keys("\x1b");
+    s.keys(" ,");
+    s.app.handle_event(close);
+    s.draw();
+    assert_eq!(s.app.tab_count(), 1);
+    assert!(s.app.tab_list.is_none());
+    s.keys(" ,");
+    assert!(s
+        .app
+        .message
+        .as_deref()
+        .unwrap()
+        .starts_with("Only one tab"));
+}
+
+#[test]
+fn letters_reach_every_tab() {
+    let name = |i| format!("a-rather-long-name-{i:02}");
+    let mut s = Screen::with((0..9).map(|i| long(&name(i))).collect());
+    s.keys(" bj");
+    assert!(
+        s.app.tab_list.is_some(),
+        "the bar is too narrow for them all"
+    );
+    let row = s
+        .rows()
+        .into_iter()
+        .find(|r| r.contains("f a-rather"))
+        .unwrap();
+    let wanted = row.split_whitespace().nth(1).unwrap().to_string();
+    s.keys("f");
+    assert_eq!(s.front(), wanted);
+    let mut s = four();
+    s.keys(" bj");
+    assert!(s.app.tab_list.is_none() && s.rows()[0].contains("a a.docx"));
+}
+
+#[test]
+fn closing_the_other_tabs() {
+    let mut s = four();
+    s.keys("J bo");
+    assert_eq!(s.app.tab_names(), ["c.docx"]);
+    s.keys(" bb bo");
+    assert_eq!(s.app.tab_names(), ["c.docx"]);
+}
+
+#[test]
+fn a_tab_stays_the_same_tab_through_links() {
+    let dir = Folder::new("list_links");
+    let a = dir.note("a.md", "[[b]]");
+    dir.note("b.md", "text");
+    let mut s = Screen::with(vec![long("x")]);
+    s.app.open_path(&a, Goes::Front);
+    s.settle();
+    s.keys("]u\r");
+    s.settle();
+    assert_eq!(s.front(), "b.md");
+    s.keys(" bb");
+    assert_eq!(s.front(), "x.docx");
+    s.keys(" bb");
+    assert_eq!(s.front(), "b.md");
+}
