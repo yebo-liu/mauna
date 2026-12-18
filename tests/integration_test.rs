@@ -171,7 +171,7 @@ fn test_help_command() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("mauna"), "Should contain program name");
     assert!(
-        stdout.contains("Read Word documents in the terminal"),
+        stdout.contains("Read Word documents and Markdown in the terminal"),
         "Should contain description"
     );
 }

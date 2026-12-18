@@ -4,7 +4,7 @@
 use once_cell::sync::Lazy;
 use syntect::parsing::{ParseState, Scope, ScopeStack, SyntaxReference, SyntaxSet};
 
-use super::models::Token;
+use super::models::{DocumentElement, Token};
 
 /// Longer code is shown in one colour: reading it would hold up the file.
 const LONGEST: usize = 200_000;
@@ -48,6 +48,43 @@ fn syntax(language: &str) -> Option<&'static SyntaxReference> {
     SYNTAXES
         .find_syntax_by_token(token)
         .filter(|s| s.name != "Plain Text")
+}
+
+/// Fill in what the code in `elements` is: each block by the language it
+/// names, the properties as YAML.
+pub fn all(elements: &mut [DocumentElement]) {
+    let mut blocks: Vec<(&str, String, &mut Vec<(usize, Token)>)> = Vec::new();
+    let mut properties = false;
+    for element in elements {
+        let is_properties =
+            matches!(element, DocumentElement::Fold { kind, .. } if kind == "properties");
+        if let DocumentElement::CodeBlock {
+            text,
+            language,
+            tokens,
+        } = element
+        {
+            let language = match language {
+                Some(language) => language.clone(),
+                None if properties => "yaml".to_string(),
+                None => continue,
+            };
+            blocks.push((text.as_str(), language, tokens));
+        }
+        properties = is_properties;
+    }
+    // Reading code takes most of the time of opening a long note.
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(8));
+    let size = blocks.len().div_ceil(threads).max(8);
+    std::thread::scope(|s| {
+        for part in blocks.chunks_mut(size) {
+            s.spawn(move || {
+                for (text, language, out) in part {
+                    **out = tokens(text, language);
+                }
+            });
+        }
+    });
 }
 
 /// `text` as stretches of so many characters, or nothing when `language` is

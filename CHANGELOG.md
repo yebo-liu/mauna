@@ -10,14 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Tabs: `mauna a.docx b.docx` opens each document in a tab. `J` and `K` go to the previous and next tab, `Space b j` shows a letter on each, and a click works too. Each tab keeps its own place, folds and search
 - A file finder: `Space f f` searches the folders listed under `[library]` in the config file, `Space f b` the document's own folder. It matches as fzf does, with files read lately first. `mauna` without a file, or with a folder, opens it
+- Markdown: `.md` files open like Word documents, with what Obsidian adds: properties, callouts, `[[links]]`, block links, embedded pictures, highlights, tags and comments. Code is coloured by language
+- Links to other documents open in the same tab, in Markdown and Word; `Ctrl-o` and `Ctrl-i` go back and forward between documents
+- Citations by citekey in Markdown (`[@smith2020]`): their details and `gz` come from Better BibTeX in the running Zotero
+- A file changed by another program is read again, and the reading position stays
 - `:e path` opens a file, with `Tab` completion; `:qa` quits with every tab
 - Actions `find_file`, `find_in_folder`, `next_tab` and `previous_tab` for `[keymap.custom]`
 
 ### Changed
+- Long table cells wrap inside their column instead of being cut off; when the window is too narrow for the columns, each row is shown as `Header: value` lines. Bold and italic on part of a cell show
+- Long lines of code wrap
 - `q`, `Space q`, `ZZ` and `:q` close the tab, and quit on the last one
 - The reading position, marks and folds are found again by their text, so they stay in place when the document is edited between readings
 
 ### Fixed
+- `]u`, `]r` and the other brackets reach an item at the very start of the document
 - A document opened by a relative path and by its full path keeps one reading position, not two
 
 ## [0.2.0] - 2026-12-18

@@ -115,7 +115,7 @@ const LEADER: &[Hint] = &[
     h("/", "All keys"),
     h("e", "Outline"),
     h("m", "Marks"),
-    h("o", "Open in Word (system app)"),
+    h("o", "Open in its own app (Word, Obsidian)"),
     h("p", "Settings"),
     h("q", "Close tab (quit on the last)"),
     h("f", "+find files and lists"),

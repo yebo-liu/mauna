@@ -363,3 +363,29 @@ fn bytes_that_are_no_text() {
     assert!(d.notice.is_some());
     assert_eq!(drawn(&d, 40), ["caf\u{fffd} ok"]);
 }
+
+/// `cargo test --release --lib -- --ignored large_file --nocapture`
+#[test]
+#[ignore]
+fn reads_a_large_file_quickly() {
+    let part = "## Part\n\nSome *words* with [[Methods]] and `code` and $x$ in a paragraph that goes on for a while, [@smith2020].\n\n- a\n- b\n\n```python\ndef f(x):\n    return x + 1\n```\n\n| a | b |\n|---|---|\n| 1 | two words |\n\n";
+    let text = part.repeat(1_000_000 / part.len() + 1);
+    read("```python\nx\n```");
+    let time = |name: &str, f: &dyn Fn()| {
+        let start = std::time::Instant::now();
+        f();
+        println!("{name}: {:?}", start.elapsed());
+        start.elapsed()
+    };
+    time("comrak", &|| {
+        let arena = Arena::new();
+        parse_document(&arena, &text, &options());
+    });
+    time("without code", &|| drop(read(&text.replace("```", "~"))));
+    let d = read(&text);
+    time("layout", &|| {
+        DocLayout::build(&d, 100, &LayoutOptions::default());
+    });
+    let all = time("read", &|| drop(read(&text)));
+    assert!(all.as_millis() < 300);
+}

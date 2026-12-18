@@ -4,11 +4,11 @@
 [![Rust](https://img.shields.io/badge/rust-1.88%2B-%23D34516.svg?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Release](https://img.shields.io/github/v/release/yebo-liu/mauna?style=for-the-badge)](https://github.com/yebo-liu/mauna/releases)
 
-> **For people who want to read Word documents in the terminal.**
+> **For people who want to read Word documents and Markdown notes in the terminal.**
 
 *मौन (mauna): the silence of a sage.* A quiet reader for the terminal: the page scrolls, nothing else moves, and everything a manuscript holds is a key away. Tracked changes, comments and citations that lead to your reference list and your Zotero library, with the keys of Vim and [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus).
 
-mauna was built for reading and reviewing scientific manuscripts, but it works for any Word file. It started as a fork of [bgreenwell/doxx](https://github.com/bgreenwell/doxx), the terminal viewer for Word documents, and has grown into its own reader.
+mauna was built for reading and reviewing scientific manuscripts, but it works for any Word file and for Markdown, Obsidian's notes included. It started as a fork of [bgreenwell/doxx](https://github.com/bgreenwell/doxx), the terminal viewer for Word documents, and has grown into its own reader.
 
 <div align="center">
   <img src="assets/review.png" alt="A manuscript in Markup view: tracked insertions and deletions, a highlighted comment, citations, and the review sidebar listing comments" width="860">
@@ -26,7 +26,9 @@ mauna was built for reading and reviewing scientific manuscripts, but it works f
 | **Review** | Tracked changes in Markup, Final or Original (`Space r r`), comments with replies, footnotes and endnotes, and a sidebar that follows the reading (`R`). `]c` `]a` `]n` move between changes, comments and notes; `Enter` shows who changed what and when. |
 | **Citations that resolve** | EndNote, Zotero and Mendeley citations are read from the document. `Enter` on a citation lists the full references, `gd` jumps to the entry in the reference list, `gr` lists everywhere the work is cited, `gx` opens the DOI, `gz` shows the work in your Zotero library and `Space y y` copies its Better BibTeX citekey. |
 | **Citations typed as text** | In a manuscript whose citation fields were flattened to text, `(Smith et al., 2020)` is still linked to its reference-list entry, and a work missing from the list is flagged (`Space z m` lists them all). |
-| **Manuscripts as they are** | Headings in custom styles based on Word's Heading styles, figure captions listed at the end, captions with or without a full stop, tables split across pages, and old `.doc` files. |
+| **Markdown, as Obsidian shows it** | Callouts, properties, checkboxes, `[[links]]`, footnotes, pictures, coloured code and citations like `[@smith2020]`, with the same keys as Word documents. `Enter` follows a link to the next note, `Ctrl-o` comes back. See [Markdown](#markdown). |
+| **Every document at hand** | Files open in tabs, and `Space f f` finds one by parts of its name. A file changed in another program is read again where you are. |
+| **Manuscripts as they are** | Headings in custom styles based on Word's Heading styles, figure captions listed at the end, captions with or without a full stop, tables split across pages, and old `.doc` files. Long table cells wrap; in a narrow window each row becomes `Header: value` lines. |
 
 It also keeps everything mauna did: formatting, tables, equations as LaTeX, terminal images, colours, and export to Markdown, text, CSV, JSON and ANSI.
 
@@ -105,7 +107,7 @@ On Linux you also need `libxcb` (clipboard). Optional extras:
 ## Quick start
 
 ```bash
-mauna manuscript.docx            # one document
+mauna manuscript.docx            # one document, or a Markdown note
 mauna draft.docx reviews.docx    # each in a tab
 mauna                            # find one by name
 ```
@@ -146,7 +148,7 @@ There is no cursor while reading: the page scrolls.
 | `f` | A letter on every visible link, citation, comment, note, figure and table: press one to select and open it |
 | `/` `n` `N`, `*` `#` | Search, next / previous match, search the word at the selection |
 | `ma`, `` `a ``, `dma`, `dM` | Set a mark (`a`-`z`, `0`-`9`), go to it, delete it, delete all |
-| `Ctrl-o` `Ctrl-i` | Back / forward through jumps |
+| `Ctrl-o` `Ctrl-i` | Back / forward through jumps, and through the documents that links led to |
 | `zt` `zz` `zb` | The selection (or the top line) to the top, middle, bottom |
 | `zc` `zo` `za`, `zM` `zR`, `zm` `zr` | Fold the section at the top, all sections, one level more / less |
 | `R`, `o` | Review sidebar, outline |
@@ -183,7 +185,7 @@ Without `[library]` it searches the folder you started mauna in. Hidden folders,
 
 | Keys | Action |
 |------|--------|
-| `Enter` | Open it: a link opens in the browser; a citation, comment, change or note shows its details (the full references, the comment thread, who changed what and when); a figure or table comes to the top |
+| `Enter` | Open it: a link opens in the browser, or here when it leads to a document; a citation, comment, change or note shows its details (the full references, the comment thread, who changed what and when); a figure or table comes to the top |
 | `y`, `yy` | Copy it (a comment with its author, a citation's references, a link's address, a caption); `yy` copies a comment's text alone. Nothing selected: the paragraph at the top |
 | `gd`, `gr` | Its entry in the reference list (or a note's text); every place its work is cited |
 | `gz`, `gx` | Show the cited work in Zotero; open the link or DOI |
@@ -281,6 +283,24 @@ EndNote, Zotero and Mendeley (CSL) citations are read from the document's fields
 `gz` uses the Zotero running on your computer: Zotero 7 or later, with *Settings → Advanced → Allow other applications on this computer to communicate with Zotero* switched on. Zotero citations open their own item; EndNote citations are looked up in your library by DOI, title, or first author and year. Nothing leaves your computer.
 
 Citations typed as text work too. When the document has a reference list under a heading such as "References", `(Smith et al., 2020; Jones and Lee, 2019a)` and `Smith et al. (2020)` are linked to its entries. A work the list lacks is shown as "not found in the reference list", which makes missing and mistyped references easy to find.
+
+## Markdown
+
+`.md` and `.markdown` files open like Word documents: the same outline, folds, search, marks, lists and exports. mauna reads standard Markdown with tables, footnotes and task lists, and what Obsidian adds to it:
+
+| In the file | In mauna |
+|-------------|----------|
+| Properties (front matter) | One closed line at the top; `Enter` or `zo` opens it |
+| `> [!note] Title`, `> [!tip]-` | A callout in its colour; with `-` it starts closed. `<details>` too |
+| `[[note]]`, `[[note#heading]]`, `[[note#^block]]`, `[words](other.md)` | A link: `]u` or `f`, then `Enter`. It opens in the same tab and `Ctrl-o` comes back. A link to a note that does not exist is grey |
+| `![[picture.png]]`, `![words](picture.png)`, `\|300` | The picture, no larger than it is. Pictures on the web are links: mauna fetches nothing |
+| `[@smith2020, p. 4]`, `@smith2020` | A citation: `]r`, `Enter` and `gz` ask Better BibTeX in the running Zotero for the work, `Space y y` copies the key |
+| ```` ```python ```` | Code in colour, long lines wrapped with `↪` |
+| `$x^2$`, `$$…$$` | LaTeX, as Word's equations |
+
+Notes are looked up as Obsidian does: from the vault's root (the nearest folder above with a `.obsidian`, else the git repository), then by name, the nearest first. In a vault a single line break stays a break, unless its settings ask for strict line breaks; elsewhere it joins the lines. Dataview queries and Mermaid diagrams are shown as code. mauna does not edit.
+
+A file that another program changes, Markdown or Word, is read again within about two seconds, and you stay where you were.
 
 ## Older `.doc` files
 
@@ -380,7 +400,7 @@ mauna [OPTIONS] [FILE]...
 | `--images`, `--no-images` | Show figures inline (Kitty, iTerm2, WezTerm, Sixel, half-blocks elsewhere), or never |
 | `--image-width <COLS>`, `--image-height <ROWS>`, `--image-scale <S>` | Limit or scale figures |
 | `--extract-images <DIR>` | Save the document's pictures to a folder |
-| `--export <FORMAT>` | Print `markdown`, `text`, `csv` (tables only), `json` or `ansi` instead of opening the viewer |
+| `--export <FORMAT>` | Print `markdown` (a Markdown file as it is), `text`, `csv` (tables only), `json` or `ansi` instead of opening the viewer |
 | `-w, --terminal-width <COLS>`, `--color-depth <auto\|1\|4\|8\|24>` | Width and colours for `--export ansi` |
 | `--force-ui` | Open the viewer even when output is not a terminal |
 | `--debug-terminal` | Print the terminal's image support and exit |

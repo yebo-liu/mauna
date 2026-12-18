@@ -1,6 +1,6 @@
-//! mauna: Terminal document viewer for .docx files
+//! mauna: Terminal reader for Word documents and Markdown
 //!
-//! This library provides functionality for parsing Microsoft Word documents
+//! This library provides functionality for parsing Microsoft Word documents and Markdown
 //! and displaying them in terminal environments with rich formatting support.
 
 pub mod ansi;

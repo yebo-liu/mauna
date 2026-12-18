@@ -28,14 +28,14 @@ mod zotero;
 #[command(
     name = "mauna",
     version,
-    about = "Terminal reader for Word documents",
-    long_about = "Read Word documents in the terminal: each file in a tab, or `mauna` alone \
+    about = "Terminal reader for Word documents and Markdown",
+    long_about = "Read Word documents and Markdown in the terminal: each file in a tab, or `mauna` alone \
                   (or `mauna FOLDER`) to find one by name",
     // `mauna config get …`: the command wins over a file called "get".
     subcommand_precedence_over_arg = true
 )]
 struct Cli {
-    /// Documents to open, each in a tab (.docx, .doc), or a folder to find one in
+    /// Documents to open, each in a tab (.docx, .doc, .md), or a folder to find one in
     #[arg(value_name = "FILE")]
     files: Vec<PathBuf>,
 

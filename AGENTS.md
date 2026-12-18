@@ -2,7 +2,7 @@
 
 @../CLAUDE.md
 
-mauna is a terminal-based .docx viewer built with Rust. It provides rich text rendering, equation support (LaTeX), tables, search, navigation, and multiple export formats (Markdown, CSV, JSON, ANSI, text).
+mauna is a terminal reader for Word documents (.docx) and Markdown, built with Rust. It provides rich text rendering, equation support (LaTeX), tables, search, navigation, and multiple export formats (Markdown, CSV, JSON, ANSI, text).
 
 ## Quick Start
 
@@ -32,7 +32,10 @@ src/
 ├── widgets/             # Custom ratatui widgets
 └── document/            # Document parsing
     ├── models.rs        # Core types (Document, DocumentElement)
-    ├── loader.rs        # Parsing orchestrator
+    ├── loader.rs        # Parsing orchestrator (Word)
+    ├── markdown/        # Markdown (comrak) to the same Document; links and vaults
+    ├── highlight.rs     # What source code is, for its colours (syntect)
+    ├── formats.rs       # The extensions mauna opens
     ├── query.rs         # Search and outline
     └── parsing/         # Specialized parsers (headings, lists, tables, equations, formatting, numbering)
 ```
@@ -40,8 +43,10 @@ src/
 ## Key Dependencies
 
 - docx-rs (0.4): .docx parsing — no built-in OMML support; we parse equation XML directly
-- ratatui (0.29) + crossterm (0.27): TUI
-- ratatui-image (8.0): Kitty/iTerm2/half-block image rendering
+- comrak (1.4): Markdown, with Obsidian's extensions; syntect + two-face: code grammars
+- nucleo-matcher + ignore: the file finder
+- ratatui (0.29) + crossterm (0.29): TUI
+- ratatui-image (9.0): Kitty/iTerm2/half-block image rendering
 - tokio (1.0): Async runtime
 - clap (4.4): CLI
 

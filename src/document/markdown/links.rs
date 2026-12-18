@@ -207,8 +207,8 @@ pub fn decode(s: &str) -> String {
 
 /// The files under `root` by name, listed again after a while.
 fn names_in(root: &Path) -> Arc<Names> {
-    static LISTS: Lazy<Mutex<HashMap<PathBuf, (Instant, Arc<Names>)>>> =
-        Lazy::new(Default::default);
+    type Lists = HashMap<PathBuf, (Instant, Arc<Names>)>;
+    static LISTS: Lazy<Mutex<Lists>> = Lazy::new(Default::default);
     if let Ok(lists) = LISTS.lock() {
         if let Some((at, names)) = lists.get(root) {
             if at.elapsed() < FRESH {

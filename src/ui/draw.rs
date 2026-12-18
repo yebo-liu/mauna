@@ -424,7 +424,7 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "Selected",
-        "Enter open   y copy (yy comment text)   gd entry   gz Zotero   gx link",
+        "Enter open, follow a link (Ctrl-o back)   y copy   gd entry   gz Zotero",
     ),
     (
         "",
@@ -464,7 +464,7 @@ const VIM_HELP: &[(&str, &str)] = &[
     ),
     (
         "Space",
-        "/ keys   e outline   m marks   o open in Word   p settings   q close",
+        "/ keys   e outline   m marks   o open in its app   p settings   q close",
     ),
     (
         "",

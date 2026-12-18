@@ -105,6 +105,7 @@ pub fn parse(text: &str, path: &Path) -> Document {
         places: reader.places,
         notice: None,
     };
+    highlight::all(&mut document.elements);
     // "(Smith et al., 2020)", when the file has a reference list.
     super::parsing::text_citations::link(&mut document);
     document
@@ -282,10 +283,11 @@ impl<'v> Reader<'v> {
             len: 1,
             closed: true,
         });
+        // Without a language named: `highlight::all` knows what it is.
         self.add(DocumentElement::CodeBlock {
-            tokens: highlight::tokens(body, "yaml"),
             text: body.to_string(),
             language: None,
+            tokens: Vec::new(),
         });
     }
 
@@ -390,9 +392,9 @@ impl<'v> Reader<'v> {
     fn code(&mut self, text: &str, language: &str) {
         let text = text.strip_suffix('\n').unwrap_or(text);
         self.add(DocumentElement::CodeBlock {
-            tokens: highlight::tokens(text, language),
             text: text.to_string(),
             language: (!language.is_empty()).then(|| language.to_string()),
+            tokens: Vec::new(),
         });
     }
 
@@ -436,8 +438,7 @@ impl<'v> Reader<'v> {
 
     /// The items of a list and of the lists in it, one after another.
     fn list<'a>(&mut self, node: &'a AstNode<'a>, list: &NodeList, level: u8) {
-        let mut number = list.start;
-        for item in node.children() {
+        for (number, item) in (list.start..).zip(node.children()) {
             let marker = match &item.data.borrow().value {
                 NodeValue::TaskItem(task) => Some(match task.symbol {
                     None => "☐".to_string(),
@@ -447,7 +448,6 @@ impl<'v> Reader<'v> {
                 _ if list.list_type == ListType::Ordered => Some(format!("{number}.")),
                 _ => None,
             };
-            number += 1;
             self.item(item, marker, level);
         }
     }
