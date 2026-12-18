@@ -61,7 +61,7 @@ anyhow = "1.0"
 
 # Configuration
 dirs = "5.0"
-toml = "0.8"
+toml = "0.9"
 unicode-width = "0.2.0"
 terminal-colorsaurus = "1.0.3"
 
