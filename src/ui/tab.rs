@@ -121,6 +121,8 @@ impl DocTab {
             comments: Vec::new(),
             notes: Vec::new(),
             citations: Vec::new(),
+            frames: Default::default(),
+            places: Default::default(),
         };
         DocTab {
             blank: true,

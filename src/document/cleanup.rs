@@ -78,6 +78,7 @@ pub(crate) fn clean_word_list_markers(elements: Vec<DocumentElement>) -> Vec<Doc
                         ListItem {
                             runs: cleaned_runs,
                             level: item.level,
+                            ..Default::default()
                         }
                     })
                     .collect();

@@ -47,6 +47,7 @@ pub fn view(doc: &Document, mode: ViewMode) -> Document {
                         keep_runs(&item.runs, dropped).map(|runs| ListItem {
                             runs,
                             level: item.level,
+                            ..Default::default()
                         })
                     })
                     .collect();
@@ -71,6 +72,8 @@ pub fn view(doc: &Document, mode: ViewMode) -> Document {
         comments: doc.comments.clone(),
         notes: doc.notes.clone(),
         citations: doc.citations.clone(),
+        frames: Default::default(),
+        places: Default::default(),
     }
 }
 
@@ -207,6 +210,8 @@ mod tests {
             comments: Vec::new(),
             notes,
             citations: Vec::new(),
+            frames: Default::default(),
+            places: Default::default(),
         }
     }
 
@@ -274,10 +279,12 @@ mod tests {
                         ListItem {
                             runs: vec![changed("deleted item", RevisionKind::Delete)],
                             level: 0,
+                            ..Default::default()
                         },
                         ListItem {
                             runs: vec![run("item")],
                             level: 0,
+                            ..Default::default()
                         },
                     ],
                     ordered: false,
@@ -286,6 +293,7 @@ mod tests {
                     items: vec![ListItem {
                         runs: vec![changed("only deleted", RevisionKind::Delete)],
                         level: 0,
+                        ..Default::default()
                     }],
                     ordered: true,
                 },

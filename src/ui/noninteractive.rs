@@ -87,11 +87,7 @@ pub async fn run_non_interactive(document: Document, cli: &Cli) -> Result<()> {
                     }
                     DocumentElement::List { items, ordered } => {
                         for (i, item) in items.iter().enumerate() {
-                            let bullet = if *ordered {
-                                format!("{}. ", i + 1)
-                            } else {
-                                "• ".to_string()
-                            };
+                            let bullet = item.bullet(i + 1, *ordered, "• ");
                             let indent = "  ".repeat(item.level as usize);
                             let item_text: String =
                                 item.runs.iter().map(|run| run.text.as_str()).collect();
@@ -136,7 +132,8 @@ pub async fn run_non_interactive(document: Document, cli: &Cli) -> Result<()> {
                         println!("📐 Equation: {latex}");
                         println!();
                     }
-                    DocumentElement::CodeBlock { text } => {
+                    DocumentElement::Fold { title, .. } => println!("{title}\n"),
+                    DocumentElement::CodeBlock { text, .. } => {
                         println!("{text}");
                         println!();
                     }

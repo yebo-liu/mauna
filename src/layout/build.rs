@@ -1,20 +1,27 @@
 //! Element-by-element layout: each document element becomes blocks and lines
 //! with the same look the viewer has always had.
 
+mod table;
+
 use ratatui::style::{Color, Modifier, Style};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::line::LineBuilder;
-use super::wrap::{graphemes, plain_graphemes, run_style, wrap, Grapheme};
+use super::wrap::{graphemes, plain_graphemes, wrap, Grapheme};
 use super::*;
 use crate::document::{
-    DocumentElement, FormattedRun, ListItem, RevisionKind, TableCell, TableData, TextAlignment,
+    DocumentElement, FormattedRun, Frame, ListItem, RevisionKind, TableCell, TableData,
+    TextAlignment, Token,
 };
 
 pub(super) fn build(doc: &Document, width: u16, opts: &LayoutOptions) -> DocLayout {
+    let full = width.max(1);
     let mut b = Builder {
-        width: width.max(1),
+        width: full,
+        full,
+        frames: Vec::new(),
+        frames_below: 0,
         color: opts.color,
         opts,
         open: HashMap::new(),
@@ -34,8 +41,14 @@ pub(super) fn build(doc: &Document, width: u16, opts: &LayoutOptions) -> DocLayo
         }
         b.out.element_first_line.push(b.out.lines.len());
         let block = b.out.blocks.len();
+        b.enter(doc, index);
         b.element(index, element);
-        if matches!(element, DocumentElement::Heading { .. }) {
+        b.leave();
+        let folds = matches!(
+            element,
+            DocumentElement::Heading { .. } | DocumentElement::Fold { .. }
+        );
+        if folds {
             let section = &mut b.out.sections[next_section];
             next_section += 1;
             section.block = block;
@@ -48,6 +61,7 @@ pub(super) fn build(doc: &Document, width: u16, opts: &LayoutOptions) -> DocLayo
                     blocks: b.out.blocks.len(),
                     headings: b.out.headings.len(),
                     figures: b.out.figures.len(),
+                    blank: matches!(element, DocumentElement::Fold { len: 1.., .. }),
                 });
             }
         }
@@ -93,14 +107,28 @@ pub(super) fn build(doc: &Document, width: u16, opts: &LayoutOptions) -> DocLayo
     b.out
 }
 
-/// Every heading's section, with `block` left at 0 for the builder to fill.
+/// The level of callouts and other folds: inside every heading's.
+const FOLD_LEVEL: u8 = 7;
+
+/// Every heading's section and every fold's, with `block` left at 0 for the
+/// builder to fill.
 fn sections(doc: &Document) -> Vec<Section> {
     let mut out: Vec<Section> = Vec::new();
     // Sections still open, by index into `out`; their levels increase.
     let mut open: Vec<usize> = Vec::new();
     for (index, element) in doc.elements.iter().enumerate() {
-        let DocumentElement::Heading { level, .. } = element else {
-            continue;
+        let level = match element {
+            DocumentElement::Heading { level, .. } => level,
+            DocumentElement::Fold { len, .. } => {
+                out.push(Section {
+                    element: index,
+                    level: FOLD_LEVEL,
+                    end: (index + 1 + len).min(doc.elements.len()),
+                    block: 0,
+                });
+                continue;
+            }
+            _ => continue,
         };
         while let Some(i) = open.pop_if(|&mut i| out[i].level >= *level) {
             out[i].end = index;
@@ -127,10 +155,20 @@ struct Hidden {
     blocks: usize,
     headings: usize,
     figures: usize,
+    /// Its first line has no separator of its own: the next element's text
+    /// would follow at once.
+    blank: bool,
 }
 
 struct Builder<'a> {
+    /// Columns for the element being laid out, inside its frames.
     width: u16,
+    /// Columns of the whole text.
+    full: u16,
+    /// What stands left of the element's lines: bars and indents. The first
+    /// `frames_below` of them go on beside the next element.
+    frames: Vec<(String, Style)>,
+    frames_below: usize,
     color: bool,
     opts: &'a LayoutOptions,
     out: DocLayout,
@@ -170,9 +208,53 @@ impl Builder<'_> {
         let unit = if removed == 1 { "line" } else { "lines" };
         let suffix = format!("  ⋯ {removed} {unit}");
         let style = self.style(Color::DarkGray);
-        let width = self.width;
+        let width = self.full;
         if let Some(v) = self.out.lines.get_mut(heading.end.saturating_sub(1)) {
             append(v, &suffix, style, width);
+        }
+        if f.blank {
+            self.blank();
+        }
+    }
+
+    /// Start on element `index`: what it stands in takes columns at its left.
+    fn enter(&mut self, doc: &Document, index: usize) {
+        let none = Vec::new();
+        let of = |i: usize| doc.frames.get(&i).unwrap_or(&none);
+        let frames = of(index);
+        if frames.is_empty() {
+            return;
+        }
+        // A picture is drawn over its whole width.
+        if matches!(doc.elements[index], DocumentElement::Image { .. }) {
+            return;
+        }
+        let shown: Vec<(String, Style)> = frames.iter().map(|f| self.frame(f)).collect();
+        let taken: usize = shown.iter().map(|(s, _)| s.width()).sum();
+        // Too deep for the window: the text matters more.
+        if taken + 10 > self.full as usize {
+            return;
+        }
+        self.frames_below = frames
+            .iter()
+            .zip(of(index + 1))
+            .take_while(|(a, b)| a == b)
+            .count();
+        self.frames = shown;
+        self.width = self.full - taken as u16;
+    }
+
+    fn leave(&mut self) {
+        self.frames.clear();
+        self.frames_below = 0;
+        self.width = self.full;
+    }
+
+    fn frame(&self, frame: &Frame) -> (String, Style) {
+        match frame {
+            Frame::Quote => ("│ ".into(), self.style(Color::DarkGray)),
+            Frame::Callout(kind) => ("▌ ".into(), self.style(callout_color(kind))),
+            Frame::Indent(n) => (" ".repeat(*n as usize), Style::default()),
         }
     }
 
@@ -188,13 +270,16 @@ impl Builder<'_> {
         LineBuilder::new(self.width)
     }
 
+    /// The separator after an element; frames that go on stand beside it.
     fn blank(&mut self) {
-        let v = self.line().finish(LineKind::Blank, None);
+        let mut v = self.line().finish(LineKind::Blank, None);
+        frame_line(&mut v, &self.frames[..self.frames_below]);
         self.out.lines.push(v);
     }
 
     fn push(&mut self, lb: LineBuilder, kind: LineKind, block: Option<usize>) {
-        let v = lb.finish(kind, block);
+        let mut v = lb.finish(kind, block);
+        frame_line(&mut v, &self.frames);
         self.out.lines.push(v);
     }
 
@@ -247,7 +332,14 @@ impl Builder<'_> {
                 ..
             } => self.figure(index, description, image_path.is_some()),
             DocumentElement::Equation { latex, .. } => self.equation(index, latex),
-            DocumentElement::CodeBlock { text } => self.code(index, text),
+            DocumentElement::CodeBlock {
+                text,
+                language,
+                tokens,
+            } => self.code(index, text, language.as_deref(), tokens),
+            DocumentElement::Fold {
+                kind, title, len, ..
+            } => self.fold(index, kind, title, *len),
             DocumentElement::TextBox { lines } => self.text_box(index, lines),
             DocumentElement::PageBreak => {
                 let mut lb = self.line();
@@ -473,11 +565,7 @@ impl Builder<'_> {
             }
             shown += 1;
             let nest = "  ".repeat(item.level as usize);
-            let bullet = if ordered {
-                format!("{nest}{shown}. ")
-            } else {
-                format!("{nest}• ")
-            };
+            let bullet = format!("{nest}{}", item.bullet(shown, ordered, "• "));
             self.anchors(block, &item.runs);
             let gs = graphemes(&item.runs, self.color, self.opts.background);
             let rest = " ".repeat(bullet.width());
@@ -487,95 +575,6 @@ impl Builder<'_> {
         if shown > 0 {
             self.blank();
         }
-    }
-
-    fn table(&mut self, index: usize, table: &TableData) {
-        if table.metadata.page_break {
-            self.page_lines.push(self.out.lines.len());
-        }
-        let cols = table
-            .metadata
-            .column_count
-            .max(table.headers.len())
-            .max(table.rows.iter().map(Vec::len).max().unwrap_or(0));
-        let widths = column_widths(table, cols, self.width as usize);
-
-        let mut first_block = true;
-        if let Some(title) = &table.metadata.title {
-            let style = self.style(Color::Cyan).add_modifier(Modifier::BOLD);
-            let block = self.begin_block(index, BlockKind::Caption, title.clone(), true);
-            let gs = plain_graphemes(title, style);
-            self.wrapped(&gs, block, ("", style), "");
-            self.end_block(block);
-            first_block = false;
-        }
-        if table.metadata.has_headers && !table.headers.is_empty() {
-            self.table_row(index, &table.headers, &widths, true, first_block);
-            first_block = false;
-            let mut lb = self.line();
-            let sep_width = (widths.iter().sum::<usize>() + widths.len().saturating_sub(1))
-                .min(self.width as usize);
-            lb.push(&"─".repeat(sep_width), Style::default(), None);
-            self.push(lb, LineKind::Rule, None);
-        }
-        for row in &table.rows {
-            self.table_row(index, row, &widths, false, first_block);
-            first_block = false;
-        }
-        self.blank();
-    }
-
-    fn table_row(
-        &mut self,
-        index: usize,
-        cells: &[TableCell],
-        widths: &[usize],
-        header: bool,
-        para_start: bool,
-    ) {
-        let text = cells
-            .iter()
-            .map(|c| c.content.as_str())
-            .collect::<Vec<_>>()
-            .join("\t");
-        let block = self.begin_block(index, BlockKind::TableRow, text, para_start);
-        let mut lb = self.line();
-        let mut x = 0usize;
-        let mut offset = 0usize; // char offset of this cell in the row text
-        for (i, cell) in cells.iter().enumerate() {
-            let w = widths.get(i).copied().unwrap_or(10);
-            let mut style = run_style(&cell.formatting, self.color);
-            if header {
-                style = style.add_modifier(Modifier::BOLD);
-                if self.color {
-                    style = style.fg(Color::Yellow);
-                }
-            }
-            let (shown, truncated) = truncate_to_width(&cell.content, w);
-            let shown_w = shown.width() + usize::from(truncated);
-            let pad = w.saturating_sub(shown_w);
-            let left = match cell.alignment {
-                TextAlignment::Right => pad,
-                TextAlignment::Center => pad / 2,
-                TextAlignment::Left | TextAlignment::Justify => 0,
-            };
-            lb.pad_to((x + left) as u16, Style::default());
-            lb.push(shown, style, Some(offset));
-            if truncated {
-                lb.push("…", style, None);
-            }
-            x += w + 1;
-            lb.pad_to((x - 1) as u16, Style::default());
-            if i + 1 < cells.len() && x <= self.width as usize {
-                lb.push("│", Style::default(), None);
-            }
-            if !cell.marks.is_empty() {
-                self.anchors_from(block, offset, &cell_runs(cell));
-            }
-            offset += cell.content.chars().count() + 1;
-        }
-        self.push(lb, LineKind::Text, Some(block));
-        self.end_block(block);
     }
 
     fn figure(&mut self, index: usize, description: &str, extracted: bool) {
@@ -629,18 +628,96 @@ impl Builder<'_> {
         self.blank();
     }
 
-    fn code(&mut self, index: usize, text: &str) {
-        let style = self.style(Color::Green);
+    /// Source code: each line as it is, cut into more when it is too long.
+    fn code(
+        &mut self,
+        index: usize,
+        text: &str,
+        language: Option<&str>,
+        tokens: &[(usize, Token)],
+    ) {
+        let plain = match tokens.is_empty() {
+            true => self.style(Color::Green),
+            false => Style::default(),
+        };
+        let dim = self.style(Color::DarkGray);
         let block = self.begin_block(index, BlockKind::Code, text.to_string(), true);
+        if let Some(language) = language {
+            let mut lb = self.line();
+            lb.push(language, dim, None);
+            self.push(lb, LineKind::Text, Some(block));
+        }
+        // The style of each character, from the stretches.
+        let mut styles = tokens
+            .iter()
+            .flat_map(|&(n, token)| std::iter::repeat_n(token, n));
+        const MORE: &str = "↪ ";
+        let width = self.width as usize;
+        let room = width.saturating_sub(MORE.width()).max(1);
         let mut offset = 0;
         for line in text.split('\n') {
             let mut lb = self.line();
-            lb.push(line, style, Some(offset));
+            let mut used = 0;
+            let mut limit = width;
+            for g in line.graphemes(true) {
+                let n = g.chars().count();
+                let token = styles.next().unwrap_or_default();
+                styles.by_ref().take(n - 1).for_each(|_| ());
+                if used + g.width() > limit && used > 0 {
+                    let full = std::mem::replace(&mut lb, self.line());
+                    self.push(full, LineKind::Text, Some(block));
+                    if width > MORE.width() {
+                        lb.push(MORE, dim, None);
+                        limit = room;
+                    }
+                    used = 0;
+                }
+                let style = match tokens.is_empty() {
+                    true => plain,
+                    false => self.token_style(token),
+                };
+                lb.push_grapheme(g, style, Some(offset));
+                used += g.width();
+                offset += n;
+            }
             self.push(lb, LineKind::Text, Some(block));
-            offset += line.chars().count() + 1;
+            styles.next();
+            offset += 1;
         }
         self.end_block(block);
         self.blank();
+    }
+
+    /// Code in the terminal's own colours, which suit its background.
+    fn token_style(&self, token: Token) -> Style {
+        match token {
+            Token::Plain => Style::default(),
+            Token::Comment => self.style(Color::DarkGray).add_modifier(Modifier::ITALIC),
+            Token::String => self.style(Color::Green),
+            Token::Number => self.style(Color::Cyan),
+            Token::Keyword => self.style(Color::Magenta),
+            Token::Function => self.style(Color::Blue),
+            Token::Type => self.style(Color::Yellow),
+            Token::Name => self.style(Color::Red),
+        }
+    }
+
+    /// The first line of a callout, `<details>` or the properties.
+    fn fold(&mut self, index: usize, kind: &str, title: &str, len: usize) {
+        let closed = self.opts.folds.contains(&index);
+        let marker = match (len, closed) {
+            (0, _) => "",
+            (_, true) => "▸ ",
+            (_, false) => "▾ ",
+        };
+        let style = self.style(callout_color(kind)).add_modifier(Modifier::BOLD);
+        let block = self.begin_block(index, BlockKind::Fold, title.to_string(), true);
+        let gs = plain_graphemes(title, style);
+        self.wrapped(&gs, block, (marker, style), "  ");
+        self.end_block(block);
+        if len == 0 {
+            self.blank();
+        }
     }
 
     fn text_box(&mut self, index: usize, lines: &[String]) {
@@ -670,6 +747,34 @@ impl Builder<'_> {
         self.push(lb, LineKind::Text, Some(block));
         self.end_block(block);
         self.blank();
+    }
+}
+
+/// Put `frames` left of a finished line.
+fn frame_line(v: &mut VLine, frames: &[(String, Style)]) {
+    let width: usize = frames.iter().map(|(s, _)| s.width()).sum();
+    if width == 0 || matches!(v.kind, LineKind::Figure { .. }) {
+        return;
+    }
+    let spans = frames
+        .iter()
+        .map(|(s, style)| Span::styled(s.clone(), *style));
+    v.spans.splice(0..0, spans);
+    for cell in &mut v.cells {
+        cell.col += width as u16;
+    }
+}
+
+/// The colour of a callout's bar and title, as Obsidian groups its kinds.
+fn callout_color(kind: &str) -> Color {
+    match kind.to_lowercase().as_str() {
+        "tip" | "hint" | "important" | "abstract" | "summary" | "tldr" => Color::Cyan,
+        "success" | "check" | "done" => Color::Green,
+        "question" | "help" | "faq" | "warning" | "caution" | "attention" => Color::Yellow,
+        "failure" | "fail" | "missing" | "danger" | "error" | "bug" => Color::Red,
+        "example" => Color::Magenta,
+        "quote" | "cite" | "properties" => Color::DarkGray,
+        _ => Color::Blue,
     }
 }
 
@@ -705,30 +810,6 @@ fn append(v: &mut VLine, text: &str, style: Style, limit: u16) {
     }
 }
 
-/// Column widths from the table metadata, scaled down to fit the line with a
-/// one-column separator between columns.
-fn column_widths(table: &TableData, cols: usize, available: usize) -> Vec<usize> {
-    let mut widths: Vec<usize> = (0..cols)
-        .map(|c| {
-            table
-                .metadata
-                .column_widths
-                .get(c)
-                .copied()
-                .unwrap_or(10)
-                .max(1)
-        })
-        .collect();
-    let room = available.saturating_sub(cols.saturating_sub(1));
-    let total: usize = widths.iter().sum();
-    if total > room {
-        for w in &mut widths {
-            *w = (*w * room / total.max(1)).max(1);
-        }
-    }
-    widths
-}
-
 /// The longest prefix of `s` that fits in `width` columns. When `s` is wider,
 /// the prefix leaves one column for an ellipsis and the flag is true.
 fn truncate_to_width(s: &str, width: usize) -> (&str, bool) {
@@ -747,37 +828,6 @@ fn truncate_to_width(s: &str, width: usize) -> (&str, bool) {
         end = i + g.len();
     }
     (&s[..end], width > 0)
-}
-
-/// A cell's content as runs: its marks, and plain text between them.
-fn cell_runs(cell: &TableCell) -> Vec<FormattedRun> {
-    let chars: Vec<char> = cell.content.chars().collect();
-    let piece = |from: usize, to: usize| {
-        chars[from.min(chars.len())..to.min(chars.len())]
-            .iter()
-            .collect::<String>()
-    };
-    let mut runs = Vec::new();
-    let mut at = 0;
-    for m in &cell.marks {
-        if m.start > at {
-            runs.push(FormattedRun {
-                text: piece(at, m.start),
-                ..FormattedRun::default()
-            });
-        }
-        let start = m.start.max(at);
-        let end = m.start + m.len;
-        if end > start {
-            runs.push(FormattedRun {
-                text: piece(start, end),
-                meta: m.meta.clone(),
-                ..FormattedRun::default()
-            });
-        }
-        at = at.max(end);
-    }
-    runs
 }
 
 #[cfg(test)]
@@ -906,10 +956,12 @@ mod anchor_tests {
                     crate::document::ListItem {
                         runs: vec![],
                         level: 0,
+                        ..Default::default()
                     },
                     crate::document::ListItem {
                         runs: vec![run("kept")],
                         level: 0,
+                        ..Default::default()
                     },
                 ],
                 ordered: true,

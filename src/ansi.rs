@@ -127,7 +127,11 @@ pub fn export_to_ansi_with_options(document: &Document, options: &AnsiOptions) -
                 )?;
                 output.push('\n');
             }
-            DocumentElement::CodeBlock { text } => {
+            DocumentElement::Fold { title, .. } => {
+                write_ansi_heading(&mut output, title, 3, options)?;
+                output.push('\n');
+            }
+            DocumentElement::CodeBlock { text, .. } => {
                 let code_color = format_ansi_color(Some("#AAFFAA"), options);
                 let reset = format_ansi_reset();
                 for line in text.lines() {
@@ -306,11 +310,7 @@ fn write_ansi_list(
     options: &AnsiOptions,
 ) -> Result<()> {
     for (i, item) in items.iter().enumerate() {
-        let bullet = if ordered {
-            format!("{}. ", i + 1)
-        } else {
-            "• ".to_string()
-        };
+        let bullet = item.bullet(i + 1, ordered, "• ");
 
         let indent = "  ".repeat(item.level as usize);
         let bullet_color = format_ansi_color(Some("#0066FF"), options); // Blue

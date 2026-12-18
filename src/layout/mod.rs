@@ -83,6 +83,8 @@ pub enum BlockKind {
     TextBox,
     Equation,
     Figure,
+    /// The first line of a callout, `<details>` or the properties.
+    Fold,
 }
 
 /// A unit of text: a paragraph, heading, list item, table row, ...
@@ -426,18 +428,18 @@ mod tests {
     }
 
     #[test]
-    fn table_truncates_non_ascii_by_width_without_panic() {
+    fn wide_characters_wrap_in_their_cell() {
         let d = doc(vec![table(&[
             &["名称", "值"],
             &["古地磁学研究进展与展望", "x"],
         ])]);
-        let l = DocLayout::build(&d, 12, &opts());
-        let row = l
+        let l = DocLayout::build(&d, 16, &opts());
+        assert_eq!(line_text(&l.lines[2]).trim_end(), "古地磁学研 │ x");
+        assert_eq!(line_text(&l.lines[3]).trim_end(), "究进展与展 │");
+        assert!(l
             .lines
             .iter()
-            .find(|v| line_text(v).contains('…'))
-            .expect("truncated row");
-        assert!(unicode_width::UnicodeWidthStr::width(line_text(row).as_str()) <= 12);
+            .all(|v| unicode_width::UnicodeWidthStr::width(line_text(v).as_str()) <= 16));
         assert_eq!(
             l.blocks
                 .iter()
@@ -492,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn code_and_text_box_are_clipped_to_width() {
+    fn code_wraps_and_text_boxes_are_clipped() {
         let d = doc(vec![
             code("fn main() { println!(\"a very long line\"); }\nsecond"),
             text_box(&["a text box line that is long"]),
@@ -508,7 +510,12 @@ mod tests {
                 block: 0,
                 ch: second
             }),
-            Pos { line: 1, col: 0 }
+            Pos { line: 3, col: 0 }
+        );
+        assert_eq!(line_text(&l.lines[1]), "↪ tln!(\"a very l");
+        assert_eq!(
+            l.lines[1].cells[0].ch, None,
+            "the mark is not part of the code"
         );
     }
 

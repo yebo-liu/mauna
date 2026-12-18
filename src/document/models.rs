@@ -3,6 +3,8 @@
 //! This module defines all the public types used to represent a parsed document,
 //! including elements, formatting, tables, and metadata.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 // Type aliases for convenience
@@ -34,6 +36,39 @@ pub struct Document {
     /// Citation and bibliography fields. `RunMeta::citation` indexes this.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub citations: Vec<Citation>,
+    /// What an element of a Markdown file stands in, outermost first, by
+    /// element index. Word documents have none.
+    #[serde(skip)]
+    pub frames: HashMap<usize, Vec<Frame>>,
+    /// Elements a link can name (`[[note#^id]]`), by name.
+    #[serde(skip)]
+    pub places: HashMap<String, usize>,
+}
+
+/// Something an element of a Markdown file is inside.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Frame {
+    /// A quotation: a bar at the left.
+    Quote,
+    /// A callout of this kind (`note`, `warning`): a bar in its colour.
+    Callout(String),
+    /// A list item, its text this many columns in.
+    Indent(u8),
+}
+
+/// What a stretch of source code is, for its colour.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Token {
+    #[default]
+    Plain,
+    Comment,
+    String,
+    Number,
+    Keyword,
+    Function,
+    Type,
+    /// Attributes, tags and property names.
+    Name,
 }
 
 /// A Word comment or reply.
@@ -80,6 +115,8 @@ pub enum CitationSource {
     Csl,
     /// Typed as text, `(Smith et al., 2020)`, and found in the reference list
     Text,
+    /// Pandoc's `[@smith2020]` in Markdown
+    Citekey,
 }
 
 /// A citation field, or the bibliography field a reference manager keeps.
@@ -119,6 +156,9 @@ pub struct CitedItem {
     /// typed as text).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
+    /// The Better BibTeX citekey (for `[@smith2020]` in Markdown).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub citekey: Option<String>,
 }
 
 impl CitedItem {
@@ -224,6 +264,22 @@ pub enum DocumentElement {
     },
     CodeBlock {
         text: String,
+        /// The language named after the fence.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        language: Option<String>,
+        /// `text` as stretches of so many characters; empty without a
+        /// language.
+        #[serde(skip)]
+        tokens: Vec<(usize, Token)>,
+    },
+    /// The first line of something that folds: a callout, `<details>` or a
+    /// Markdown file's properties. The next `len` elements are inside it.
+    Fold {
+        kind: String,
+        title: String,
+        len: usize,
+        /// Closed until the reader opens it.
+        closed: bool,
     },
     TextBox {
         lines: Vec<String>,
@@ -239,6 +295,15 @@ pub struct TextFormatting {
     pub strikethrough: bool,
     pub font_size: Option<f32>,
     pub color: Option<String>,
+    /// `code` in Markdown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub code: bool,
+    /// `==highlighted==` in Markdown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub highlight: bool,
+    /// A `#tag` in Markdown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tag: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -295,10 +360,13 @@ impl FormattedRun {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ListItem {
     pub runs: Vec<FormattedRun>,
     pub level: u8,
+    /// What stands before the item when the list does not say: `3.`, `☐`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marker: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -315,18 +383,97 @@ pub struct TableCell {
     pub formatting: TextFormatting,
     pub data_type: CellDataType,
     /// Parts of `content` that carry run metadata (note references,
-    /// citations, links, comments, insertions).
+    /// citations, links, comments, insertions) or formatting of their own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub marks: Vec<CellMark>,
 }
 
+impl TableCell {
+    /// The content as runs: the marked parts, and the text between them.
+    pub fn runs(&self) -> Vec<FormattedRun> {
+        let chars: Vec<char> = self.content.chars().collect();
+        let run = |from: usize, to: usize, mark: Option<&CellMark>| FormattedRun {
+            text: chars[from.min(chars.len())..to.min(chars.len())]
+                .iter()
+                .collect(),
+            meta: mark.map(|m| m.meta.clone()).unwrap_or_default(),
+            formatting: mark
+                .and_then(|m| m.formatting.clone())
+                .unwrap_or_else(|| self.formatting.clone()),
+        };
+        let mut runs = Vec::new();
+        let mut at = 0;
+        for m in &self.marks {
+            if m.start > at {
+                runs.push(run(at, m.start, None));
+            }
+            let (start, end) = (m.start.max(at), m.start + m.len);
+            if end > start {
+                runs.push(run(start, end, Some(m)));
+            }
+            at = at.max(end);
+        }
+        if at < chars.len() {
+            runs.push(run(at, chars.len(), None));
+        }
+        runs
+    }
+
+    /// Mark the parts of `runs`, which hold the content, that carry
+    /// something or look different from the cell.
+    pub fn mark(&mut self, runs: &[FormattedRun]) {
+        let shown = self.content.chars().count();
+        let mut at = 0;
+        self.marks.clear();
+        for run in runs {
+            let (start, end) = (at, (at + run.text.chars().count()).min(shown));
+            at = end;
+            let same = run.formatting.looks_like(&self.formatting);
+            if end > start && !(same && run.meta.is_empty()) {
+                self.marks.push(CellMark {
+                    start,
+                    len: end - start,
+                    meta: run.meta.clone(),
+                    formatting: (!same).then(|| run.formatting.clone()),
+                });
+            }
+        }
+    }
+}
+
+impl TextFormatting {
+    /// Drawn the same (a terminal has one font size).
+    pub fn looks_like(&self, other: &Self) -> bool {
+        let sized = TextFormatting {
+            font_size: other.font_size,
+            ..self.clone()
+        };
+        sized == *other
+    }
+}
+
+impl ListItem {
+    /// What stands before item `n` (from 1) of its list.
+    pub fn bullet(&self, n: usize, ordered: bool, plain: &str) -> String {
+        match &self.marker {
+            Some(marker) => format!("{marker} "),
+            None if ordered => format!("{n}. "),
+            None => plain.to_string(),
+        }
+    }
+}
+
 /// `len` characters of a cell's content from character `start`, and what
 /// their run carried.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct CellMark {
     pub start: usize,
     pub len: usize,
+    #[serde(default, skip_serializing_if = "RunMeta::is_empty")]
     pub meta: RunMeta,
+    /// Instead of the cell's formatting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formatting: Option<TextFormatting>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

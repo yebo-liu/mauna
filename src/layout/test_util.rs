@@ -20,6 +20,8 @@ pub fn doc(elements: Vec<DocumentElement>) -> Document {
         comments: Vec::new(),
         notes: Vec::new(),
         citations: Vec::new(),
+        frames: Default::default(),
+        places: Default::default(),
     }
 }
 
@@ -54,6 +56,7 @@ pub fn list(items: &[&str], ordered: bool) -> DocumentElement {
             .map(|t| ListItem {
                 runs: vec![run(t)],
                 level: 0,
+                ..Default::default()
             })
             .collect(),
         ordered,
@@ -114,7 +117,11 @@ pub fn figure(description: &str) -> DocumentElement {
 }
 
 pub fn code(text: &str) -> DocumentElement {
-    DocumentElement::CodeBlock { text: text.into() }
+    DocumentElement::CodeBlock {
+        text: text.into(),
+        language: None,
+        tokens: Vec::new(),
+    }
 }
 
 pub fn text_box(lines: &[&str]) -> DocumentElement {

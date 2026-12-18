@@ -14,6 +14,7 @@ mod strikethrough_tests {
             strikethrough: true,
             font_size: None,
             color: None,
+            ..Default::default()
         };
 
         assert!(formatting.strikethrough);
@@ -39,6 +40,7 @@ mod strikethrough_tests {
             strikethrough: true,
             font_size: None,
             color: None,
+            ..Default::default()
         };
 
         let run = FormattedRun {
@@ -61,6 +63,7 @@ mod strikethrough_tests {
             strikethrough: true,
             font_size: Some(12.0),
             color: Some("#FF0000".to_string()),
+            ..Default::default()
         };
 
         assert!(formatting.bold);
@@ -81,6 +84,7 @@ mod strikethrough_tests {
             strikethrough: true,
             font_size: Some(14.0),
             color: Some("#0000FF".to_string()),
+            ..Default::default()
         };
 
         let json = serde_json::to_string(&formatting).expect("Failed to serialize");
@@ -105,6 +109,7 @@ mod strikethrough_tests {
             strikethrough: true,
             font_size: None,
             color: None,
+            ..Default::default()
         };
 
         let formatting2 = formatting1.clone();
@@ -138,6 +143,7 @@ mod strikethrough_tests {
             strikethrough: true,
             font_size: None,
             color: None,
+            ..Default::default()
         };
 
         let formatting2 = TextFormatting {
@@ -147,6 +153,7 @@ mod strikethrough_tests {
             strikethrough: false, // Different strikethrough setting
             font_size: None,
             color: None,
+            ..Default::default()
         };
 
         let runs = vec![

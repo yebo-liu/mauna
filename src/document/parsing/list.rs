@@ -77,6 +77,7 @@ pub(crate) fn group_list_items(elements: Vec<DocumentElement>) -> Vec<DocumentEl
                     current_list_items.push(ListItem {
                         runs: clean_runs,
                         level,
+                        ..Default::default()
                     });
                 } else {
                     // Not a list item, so finish any current list

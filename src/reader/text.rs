@@ -110,7 +110,9 @@ impl<'a> Stream<'a> {
     /// True when undrawn whitespace (or a block boundary) lies between stream
     /// chars `a` and `b`, `a` coming first.
     fn gap(&self, a: TextPos, b: TextPos) -> bool {
+        // On screen, a wrapped table cell goes on after the cells beside it.
         a.block != b.block
+            || b.ch <= a.ch
             || self
                 .l
                 .blocks
@@ -837,25 +839,25 @@ mod tests {
     }
 
     #[test]
-    fn w_on_table_rows_skips_tabs_and_truncated_text() {
+    fn w_on_table_rows_skips_tabs_and_follows_wrapped_cells() {
         let l = lay(
-            vec![table(&[&["Name", "Value"], &["paleomagnetism", "x"]])],
-            12,
+            vec![table(&[&["Name", "Value"], &["paleo magnetism", "x"]])],
+            17,
         );
-        assert_eq!(line_text(&l.lines[0]).trim_end(), "Name    │V…");
-        assert_eq!(line_text(&l.lines[2]).trim_end(), "paleoma…│x");
+        assert_eq!(line_text(&l.lines[0]).trim_end(), "Name      │ Value");
+        assert_eq!(line_text(&l.lines[2]).trim_end(), "paleo     │ x");
+        assert_eq!(line_text(&l.lines[3]).trim_end(), "magnetism │");
         let mut pos = p(0, 0);
         let mut seen = Vec::new();
         for _ in 0..4 {
             pos = word_fwd(&l, pos, false, 1);
             seen.push(pos);
         }
-        assert_eq!(seen, vec![p(0, 9), p(2, 0), p(2, 9), p(2, 9)]);
-        assert_eq!(word_end(&l, p(2, 0), false, 1), p(2, 6));
-        assert_eq!(word_back(&l, p(2, 9), false, 1), p(2, 0));
-        assert_eq!(word_end_back(&l, p(2, 9), false, 1), p(2, 6));
+        // As the screen reads, line by line.
+        assert_eq!(seen, vec![p(0, 12), p(2, 0), p(2, 12), p(3, 0)]);
+        assert_eq!(word_back(&l, p(3, 0), false, 1), p(2, 12));
         // The rule line between header and rows is skipped.
-        assert_eq!(word_back(&l, p(2, 0), false, 1), p(0, 9));
+        assert_eq!(word_back(&l, p(2, 0), false, 1), p(0, 12));
     }
 
     #[test]
@@ -920,16 +922,18 @@ mod tests {
     }
 
     #[test]
-    fn find_skips_text_hidden_by_truncation() {
+    fn find_reaches_the_wrapped_part_of_a_cell() {
         let l = lay(
-            vec![table(&[&["Name", "Value"], &["paleomagnetism", "x"]])],
-            12,
+            vec![table(&[&["Name", "Value"], &["paleo magnetism", "x"]])],
+            17,
         );
-        // The 't' of "paleomagnetism" is cut off: it is not found.
-        assert_eq!(find_char(&l, p(2, 0), FindKind::F, 't', 1, false), None);
+        assert_eq!(
+            find_char(&l, p(2, 0), FindKind::F, 't', 1, false),
+            Some(p(3, 5))
+        );
         assert_eq!(
             find_char(&l, p(2, 0), FindKind::F, 'x', 1, false),
-            Some(p(2, 9))
+            Some(p(2, 12))
         );
     }
 

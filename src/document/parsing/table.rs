@@ -32,7 +32,8 @@ pub(crate) fn extract_table_data(
             let docx_rs::TableRowChild::TableCell(cell) = row_child;
             let mut cell_text = String::new();
             let mut cell_formatting = TextFormatting::default();
-            let mut marks: Vec<CellMark> = Vec::new();
+            // The cell's text again, as runs.
+            let mut cell_runs: Vec<FormattedRun> = Vec::new();
 
             // Extract text and formatting from all content in the cell
             for content in &cell.children {
@@ -47,17 +48,15 @@ pub(crate) fn extract_table_data(
                             ..FormattedRun::default()
                         }));
                         let mut para_text = String::new();
-                        let sep = usize::from(!cell_text.is_empty() && !cell_text.ends_with(' '));
-                        let base = cell_text.chars().count() + sep;
-                        let marks_before = marks.len();
+                        let runs_before = cell_runs.len();
+                        if !cell_text.is_empty() && !cell_text.ends_with(' ') {
+                            cell_runs.push(FormattedRun {
+                                text: " ".into(),
+                                ..FormattedRun::default()
+                            });
+                        }
                         for run in runs.iter().filter(|run| !run.is_deleted()) {
-                            if !run.meta.is_empty() && !run.text.is_empty() {
-                                marks.push(CellMark {
-                                    start: base + para_text.chars().count(),
-                                    len: run.text.chars().count(),
-                                    meta: run.meta.clone(),
-                                });
-                            }
+                            cell_runs.push(run.clone());
                             // The first bold or italic run sets the cell's
                             // formatting, else the last run does
                             if !cell_formatting.bold && !cell_formatting.italic {
@@ -66,7 +65,7 @@ pub(crate) fn extract_table_data(
                             para_text.push_str(&run.text);
                         }
                         if para_text.trim().is_empty() {
-                            marks.truncate(marks_before);
+                            cell_runs.truncate(runs_before);
                             continue;
                         }
                         if !cell_text.is_empty() && !cell_text.ends_with(' ') {
@@ -80,20 +79,19 @@ pub(crate) fn extract_table_data(
                 }
             }
 
-            let lead = cell_text.chars().count() - cell_text.trim_start().chars().count();
+            // The spaces trimmed off the text go from its runs too.
+            let mut lead = cell_text.chars().count() - cell_text.trim_start().chars().count();
+            for run in &mut cell_runs {
+                let cut = run.text.chars().take(lead).map(char::len_utf8).sum();
+                lead -= run.text[..cut].chars().count();
+                run.text.drain(..cut);
+                if lead == 0 {
+                    break;
+                }
+            }
             let content = cell_text.trim().to_string();
-            let shown = content.chars().count();
-            let marks = marks
-                .into_iter()
-                .filter(|m| m.start >= lead && m.start - lead < shown)
-                .map(|m| CellMark {
-                    start: m.start - lead,
-                    len: m.len.min(shown - (m.start - lead)),
-                    meta: m.meta,
-                })
-                .collect();
             let mut table_cell = TableCell::new(content).with_formatting(cell_formatting);
-            table_cell.marks = marks;
+            table_cell.mark(&cell_runs);
             row_cells.push(table_cell);
         }
 

@@ -396,6 +396,7 @@ fn csl_item(entry: &Value) -> CitedItem {
         other => text_value(other),
     });
     CitedItem {
+        citekey: None,
         authors,
         title: text_value(&data["title"]),
         year: csl_year(&data["issued"]),
@@ -505,6 +506,7 @@ mod tests {
             items,
             vec![
                 CitedItem {
+                    citekey: None,
                     authors: vec!["Smith, J. A.".into(), "O'Brien, K.".into()],
                     title: Some("Rocks & minerals".into()),
                     year: Some("2019".into()),
@@ -521,6 +523,7 @@ mod tests {
                     reference: None,
                 },
                 CitedItem {
+                    citekey: None,
                     authors: vec!["Jones, B.".into()],
                     title: Some("A book".into()),
                     year: Some("2001".into()),
@@ -543,6 +546,7 @@ mod tests {
             items,
             vec![
                 CitedItem {
+                    citekey: None,
                     authors: vec!["Lee".into()],
                     year: Some("1999".into()),
                     ..Default::default()
@@ -580,6 +584,7 @@ mod tests {
         assert_eq!(
             items[0],
             CitedItem {
+                citekey: None,
                 authors: vec![
                     "Hoffman, Paul F.".into(),
                     "CAMP Consortium".into(),

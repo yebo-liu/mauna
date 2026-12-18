@@ -10,6 +10,9 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::document::{FormattedRun, RevisionKind, RunMeta, TextFormatting};
 
+/// How the target of a link to nothing starts (see `RunMeta::link`).
+pub const MISSING: &str = "missing:";
+
 /// One grapheme of a paragraph, with its style and source char index.
 pub struct Grapheme<'a> {
     pub s: &'a str,
@@ -34,6 +37,12 @@ pub fn run_style(f: &TextFormatting, color: bool) -> Style {
         style = style.add_modifier(Modifier::CROSSED_OUT);
     }
     if color {
+        if f.code {
+            style = style.fg(Color::Green);
+        }
+        if f.tag {
+            style = style.fg(Color::Magenta);
+        }
         if let Some(c) = f.color.as_deref().and_then(hex_to_color) {
             style = style.fg(c);
         }
@@ -61,7 +70,12 @@ pub fn review_style(
             style = style.fg(c);
         }
     }
-    if meta.link.is_some() {
+    if meta.link.as_deref().is_some_and(|l| l.starts_with(MISSING)) {
+        style = style.add_modifier(Modifier::DIM);
+        if color {
+            style = style.fg(Color::DarkGray);
+        }
+    } else if meta.link.is_some() {
         style = style.add_modifier(Modifier::UNDERLINED);
         if color && meta.change.is_none() {
             style = style.fg(Color::Blue);
@@ -96,12 +110,19 @@ pub fn graphemes(
     let mut out = Vec::new();
     let mut ch = 0;
     for run in runs {
-        let style = review_style(
+        let mut style = review_style(
             run_style(&run.formatting, color),
             &run.meta,
             color,
             background,
         );
+        if run.formatting.highlight {
+            style = if color {
+                style.bg(background.comment())
+            } else {
+                style.add_modifier(Modifier::REVERSED)
+            };
+        }
         for g in run.text.graphemes(true) {
             out.push(Grapheme {
                 s: g,

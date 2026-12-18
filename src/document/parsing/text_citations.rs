@@ -369,25 +369,9 @@ fn link_cell(cell: &mut TableCell, entries: &[Entry], citations: &mut Vec<Citati
     if !cell.content.contains('(') {
         return;
     }
-    for (s, e, citation) in find_citations(&cell.content, entries) {
-        if cell
-            .marks
-            .iter()
-            .any(|m| s < m.start + m.len && m.start < e)
-        {
-            continue;
-        }
-        citations.push(citation);
-        cell.marks.push(CellMark {
-            start: s,
-            len: e - s,
-            meta: RunMeta {
-                citation: Some(citations.len() - 1),
-                ..RunMeta::default()
-            },
-        });
+    if let Some(runs) = link_runs(&cell.runs(), entries, citations) {
+        cell.mark(&runs);
     }
-    cell.marks.sort_by_key(|m| m.start);
 }
 
 /// Link the plain-text citations of `doc` to its reference list.
@@ -603,6 +587,8 @@ mod tests {
             comments: vec![],
             notes: vec![],
             citations: vec![],
+            frames: Default::default(),
+            places: Default::default(),
         };
         link(&mut doc);
         assert_eq!(doc.citations.len(), 2);

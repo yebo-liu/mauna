@@ -149,6 +149,8 @@ fn load_docx(file_path: &Path, image_options: ImageOptions) -> Result<Document> 
         comments,
         notes,
         citations,
+        frames: Default::default(),
+        places: Default::default(),
     };
     // Citations typed as text, linked to the reference list.
     super::parsing::text_citations::link(&mut document);
@@ -429,6 +431,8 @@ fn push_paragraph_element(
     if is_code_block {
         elements.push(DocumentElement::CodeBlock {
             text: total_text.to_string(),
+            language: None,
+            tokens: Vec::new(),
         });
     } else if let Some(list_info) = list_info {
         push_word_list_item(formatted_runs, list_info, numbering_resolver, elements);

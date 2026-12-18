@@ -66,7 +66,8 @@ pub fn search_document(document: &Document, query: &str) -> Vec<SearchResult> {
             }
             DocumentElement::Image { description, .. } => description,
             DocumentElement::Equation { latex, .. } => latex,
-            DocumentElement::CodeBlock { text } => text,
+            DocumentElement::CodeBlock { text, .. } => text,
+            DocumentElement::Fold { title, .. } => title,
             DocumentElement::TextBox { lines } => {
                 let combined = lines.join(" ");
                 let text_lower = combined.to_lowercase();

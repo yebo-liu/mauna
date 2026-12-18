@@ -56,11 +56,7 @@ pub fn format_as_markdown(document: &Document) -> String {
             DocumentElement::List { items, ordered } => {
                 for (i, item) in items.iter().enumerate() {
                     let indent = "  ".repeat(item.level as usize);
-                    let bullet = if *ordered {
-                        format!("{}. ", i + 1)
-                    } else {
-                        "- ".to_string()
-                    };
+                    let bullet = item.bullet(i + 1, *ordered, "- ");
 
                     let item_text = runs_to_markdown(&item.runs, &document.notes);
                     markdown.push_str(&format!("{indent}{bullet}{item_text}\n"));
@@ -121,8 +117,12 @@ pub fn format_as_markdown(document: &Document) -> String {
             DocumentElement::Equation { latex, .. } => {
                 markdown.push_str(&format!("$${latex}$$\n\n"));
             }
-            DocumentElement::CodeBlock { text } => {
-                markdown.push_str("```\n");
+            DocumentElement::Fold { title, .. } => {
+                markdown.push_str(&format!("**{title}**\n\n"));
+            }
+            DocumentElement::CodeBlock { text, language, .. } => {
+                let language = language.as_deref().unwrap_or_default();
+                markdown.push_str(&format!("```{language}\n"));
                 markdown.push_str(text);
                 if !text.ends_with('\n') {
                     markdown.push('\n');
@@ -268,11 +268,7 @@ pub fn format_as_text(document: &Document) -> String {
             }
             DocumentElement::List { items, ordered } => {
                 for (i, item) in items.iter().enumerate() {
-                    let bullet = if *ordered {
-                        format!("{}. ", i + 1)
-                    } else {
-                        "* ".to_string()
-                    };
+                    let bullet = item.bullet(i + 1, *ordered, "* ");
 
                     let indent = "  ".repeat(item.level as usize);
                     let item_text: String = item.runs.iter().map(|run| run.text.as_str()).collect();
@@ -348,7 +344,10 @@ pub fn format_as_text(document: &Document) -> String {
             DocumentElement::Equation { latex, .. } => {
                 text.push_str(&format!("Equation: {latex}\n\n"));
             }
-            DocumentElement::CodeBlock { text: code } => {
+            DocumentElement::Fold { title, .. } => {
+                text.push_str(&format!("{title}\n\n"));
+            }
+            DocumentElement::CodeBlock { text: code, .. } => {
                 text.push_str(code);
                 if !code.ends_with('\n') {
                     text.push('\n');
@@ -433,7 +432,7 @@ fn export_to_text_with_images(document: &Document) {
             DocumentElement::List { items, .. } => {
                 for item in items {
                     let item_text: String = item.runs.iter().map(|run| run.text.as_str()).collect();
-                    println!("- {item_text}");
+                    println!("{}{item_text}", item.bullet(1, false, "- "));
                 }
                 println!();
             }
@@ -476,7 +475,8 @@ fn export_to_text_with_images(document: &Document) {
             DocumentElement::Equation { latex, .. } => {
                 println!("Equation: {latex}\n");
             }
-            DocumentElement::CodeBlock { text } => {
+            DocumentElement::Fold { title, .. } => println!("{title}\n"),
+            DocumentElement::CodeBlock { text, .. } => {
                 print!("{text}");
                 if !text.ends_with('\n') {
                     println!();

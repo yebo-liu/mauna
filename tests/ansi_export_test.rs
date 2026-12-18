@@ -161,6 +161,8 @@ fn create_test_document() -> Document {
         comments: Vec::new(),
         notes: Vec::new(),
         citations: Vec::new(),
+        frames: Default::default(),
+        places: Default::default(),
     }
 }
 
@@ -226,6 +228,8 @@ fn create_formatted_document() -> Document {
         comments: Vec::new(),
         notes: Vec::new(),
         citations: Vec::new(),
+        frames: Default::default(),
+        places: Default::default(),
     }
 }
 
@@ -271,6 +275,8 @@ fn create_colored_document() -> Document {
         comments: Vec::new(),
         notes: Vec::new(),
         citations: Vec::new(),
+        frames: Default::default(),
+        places: Default::default(),
     }
 }
 
@@ -298,6 +304,7 @@ fn create_list_document() -> Document {
                             ..Default::default()
                         }],
                         level: 0,
+                        ..Default::default()
                     },
                     ListItem {
                         runs: vec![FormattedRun {
@@ -306,6 +313,7 @@ fn create_list_document() -> Document {
                             ..Default::default()
                         }],
                         level: 0,
+                        ..Default::default()
                     },
                     ListItem {
                         runs: vec![FormattedRun {
@@ -314,6 +322,7 @@ fn create_list_document() -> Document {
                             ..Default::default()
                         }],
                         level: 1,
+                        ..Default::default()
                     },
                 ],
                 ordered: true,
@@ -326,6 +335,7 @@ fn create_list_document() -> Document {
                         ..Default::default()
                     }],
                     level: 0,
+                    ..Default::default()
                 }],
                 ordered: false,
             },
@@ -334,6 +344,8 @@ fn create_list_document() -> Document {
         comments: Vec::new(),
         notes: Vec::new(),
         citations: Vec::new(),
+        frames: Default::default(),
+        places: Default::default(),
     }
 }
 
@@ -402,6 +414,8 @@ fn create_table_document() -> Document {
         comments: Vec::new(),
         notes: Vec::new(),
         citations: Vec::new(),
+        frames: Default::default(),
+        places: Default::default(),
     }
 }
 

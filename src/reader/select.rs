@@ -60,6 +60,14 @@ fn start_pos(l: &DocLayout, p: Pos) -> Option<TextPos> {
     Some(TextPos { block, ch: 0 })
 }
 
+/// Both positions are in one table row. Its cells stand side by side, so
+/// text further down may come earlier.
+pub fn in_one_row(l: &DocLayout, a: Pos, b: Pos) -> bool {
+    let block = |p: Pos| l.lines.get(p.line).and_then(|v| v.block);
+    let row = |i: usize| l.blocks[i].kind == crate::layout::BlockKind::TableRow;
+    block(a).is_some_and(|i| row(i) && block(b) == Some(i))
+}
+
 /// The selection between `anchor` and `cursor`.
 pub fn visual_range(
     l: &DocLayout,
@@ -77,6 +85,11 @@ pub fn visual_range(
         VisualKind::Char => {
             let start = start_pos(l, a)?;
             let end = l.text_pos(b);
+            if start > end && in_one_row(l, a, b) {
+                // Down and to the left in a row of wrapped cells: back to an
+                // earlier cell.
+                return Some((end, start));
+            }
             (start <= end).then_some((start, end))
         }
     }

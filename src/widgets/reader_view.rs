@@ -12,6 +12,7 @@ use ratatui::{
 };
 
 use crate::layout::{DocLayout, Match, Pos};
+use crate::reader::select;
 use crate::vim::VisualKind;
 
 /// Where a figure goes on screen.
@@ -98,9 +99,17 @@ impl ReaderView<'_> {
             if line < a.line || line > b.line {
                 return;
             }
+            // In a table row the cells stand side by side: what is selected
+            // goes by the text, not by the screen.
+            let in_row = (kind == VisualKind::Char && select::in_one_row(l, a, b))
+                .then(|| select::visual_range(l, a, b, kind))
+                .flatten();
             for cell in &v.cells {
                 let inside = match kind {
                     VisualKind::Line => true,
+                    VisualKind::Char if in_row.is_some() => cell
+                        .ch
+                        .is_some_and(|ch| in_row.is_some_and(|(s, e)| (s.ch..=e.ch).contains(&ch))),
                     VisualKind::Char => {
                         (line > a.line || cell.col >= a.col) && (line < b.line || cell.col <= b.col)
                     }
