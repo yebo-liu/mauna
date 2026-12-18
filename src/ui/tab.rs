@@ -180,6 +180,7 @@ impl DocTab {
                 line: self.reader.top,
                 col: 0,
             });
+            state.review = review::mode_name(self.review).to_string();
             state.pos = Some(pos);
             state.pos_text = place::snippet_of(l, pos.block);
             state.top_pos = Some(top);
@@ -230,6 +231,23 @@ pub(super) fn relocate(l: &DocLayout, mut saved: DocumentState) -> DocumentState
         })
         .collect();
     saved
+}
+
+impl DocTab {
+    /// [`relocate`] for this tab. The texts are looked for in the review mode
+    /// they were saved in: blocks have the same numbers in every mode, but
+    /// not the same words.
+    pub(super) fn relocated(&self, saved: DocumentState) -> DocumentState {
+        match review::parse_mode(&saved.review) {
+            Some(mode) if self.has_changes && mode != self.review => {
+                let then = review::derive(&self.source, mode);
+                let options = crate::layout::LayoutOptions::default();
+                let l = DocLayout::build(&then, self.layout.width.max(20), &options);
+                relocate(&l, saved)
+            }
+            _ => relocate(&self.layout, saved),
+        }
+    }
 }
 
 impl App {
@@ -341,7 +359,11 @@ impl App {
     /// The names in the bar: file names, with as much of the folder as it
     /// takes to tell two alike apart.
     pub(super) fn tab_names(&self) -> Vec<String> {
-        names(&self.tabs().map(DocTab::path).collect::<Vec<_>>())
+        let paths: Vec<PathBuf> = self
+            .tabs()
+            .map(|t| super::open::absolute(t.path()))
+            .collect();
+        names(&paths.iter().map(PathBuf::as_path).collect::<Vec<_>>())
     }
 
     /// `Space b j`: show a letter on each tab.

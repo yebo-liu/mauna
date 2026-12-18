@@ -51,7 +51,9 @@ impl App {
             };
             if let Some((cands, i)) = next {
                 c.edit.text = cands[i].clone();
-                c.completion = Some((cands, i));
+                // The only match is a folder: Tab goes on inside it.
+                let inside = cands.len() == 1 && cands[0].ends_with(std::path::is_separator);
+                c.completion = (!inside).then_some((cands, i));
             }
             self.cmdline = Some(c);
             return false;
@@ -168,6 +170,14 @@ impl App {
     pub(super) fn error(&mut self, e: String) {
         self.message = Some(e);
         self.message_is_error = true;
+    }
+
+    /// An error that does not replace one still on screen.
+    pub(super) fn also_error(&mut self, e: String) {
+        match self.message.take().filter(|_| self.message_is_error) {
+            Some(before) => self.error(format!("{before}; {e}")),
+            None => self.error(e),
+        }
     }
 
     /// A command from the leader menu (`Space`).

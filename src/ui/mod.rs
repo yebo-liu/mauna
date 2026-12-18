@@ -282,7 +282,7 @@ impl App {
     }
 
     fn apply_startup(&mut self, s: Startup) {
-        let saved = s.saved.map(|saved| tab::relocate(&self.tab.layout, saved));
+        let saved = s.saved.map(|saved| self.tab.relocated(saved));
         if let Some(saved) = &saved {
             if !saved.folds.is_empty() {
                 self.tab.reader.folds = saved.folds.iter().copied().collect();
@@ -604,7 +604,11 @@ impl App {
         if self.cmdline.is_some() || self.tab.reader.mode == Mode::Label || choosing {
             return;
         }
-        self.tab_letters = false;
+        // The mouse reports every move too.
+        if matches!(mouse.kind, MouseEventKind::Down(_)) && self.tab_letters {
+            self.tab_letters = false;
+            self.message = None;
+        }
         if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
             if let Some(i) = self.tab_at(mouse.column, mouse.row) {
                 return self.go_to_tab(i);
@@ -846,11 +850,11 @@ impl App {
         self.message = crate::document::convert::notice(Path::new(&document.metadata.file_path));
         let tab = self.new_tab(document, figures, startup);
         self.show_in_front(tab);
+        for text in failed {
+            self.also_error(text.clone());
+        }
         for (i, path) in rest.iter().enumerate() {
             self.open_path(path, Goes::Behind(i));
-        }
-        if !failed.is_empty() {
-            self.error(failed.join("; "));
         }
     }
 
@@ -890,14 +894,25 @@ pub async fn run_viewer(opening: Opening, cli: &Cli, config: &Config) -> Result<
         else {
             anyhow::bail!("Please provide a document file to view");
         };
-        for note in failed {
+        for note in &failed {
             eprintln!("mauna: {note}");
         }
         let read = |d: &Document| review::derive(d, crate::document::view::ViewMode::Final);
         noninteractive::run_non_interactive(read(&document), cli).await?;
+        let mut unread = failed.len();
         for path in rest {
-            let document = load_document(&path, cli.image_options())?;
-            noninteractive::run_non_interactive(read(&document), cli).await?;
+            match load_document(&path, cli.image_options()) {
+                Ok(document) => {
+                    noninteractive::run_non_interactive(read(&document), cli).await?;
+                }
+                Err(e) => {
+                    eprintln!("mauna: {}: {e}", path.display());
+                    unread += 1;
+                }
+            }
+        }
+        if unread > 0 {
+            anyhow::bail!("{unread} of the files could not be read");
         }
         return Ok(());
     }

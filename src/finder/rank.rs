@@ -7,7 +7,10 @@ use std::time::{Duration, SystemTime};
 
 use nucleo_matcher::pattern::{Atom, CaseMatching, Normalization};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
+use unicode_normalization::UnicodeNormalization;
 
+/// Lists longer than this are matched on several threads.
+const SHARED: usize = 4000;
 /// What a match in the file name is worth over one in the folder.
 const IN_NAME: u32 = 40;
 /// What a file read just now is worth, fading over [`FADES`].
@@ -25,11 +28,22 @@ pub struct Entry {
     pub recent: Option<SystemTime>,
     /// When it was last changed.
     pub modified: Option<SystemTime>,
+    /// `folder/name`, to match against.
+    whole: String,
 }
 
 impl Entry {
-    fn whole(&self) -> String {
-        format!("{}/{}", self.folder, self.name)
+    pub fn new(path: PathBuf, name: &str, folder: &str) -> Self {
+        // macOS may store `ü` as `u` and a mark; people type one character.
+        let (name, folder): (String, String) = (name.nfc().collect(), folder.nfc().collect());
+        Entry {
+            whole: format!("{folder}/{name}"),
+            path,
+            name,
+            folder,
+            recent: None,
+            modified: None,
+        }
     }
 }
 
@@ -53,6 +67,8 @@ impl Default for Ranker {
 /// The words of a query. Case counts only in words with a capital.
 fn atoms(query: &str) -> Vec<Atom> {
     query
+        .nfc()
+        .collect::<String>()
         .split_whitespace()
         .map(|w| Atom::parse(w, CaseMatching::Smart, Normalization::Smart))
         .filter(|a| !a.needle_text().is_empty())
@@ -65,21 +81,24 @@ impl Ranker {
     pub fn rank(&mut self, entries: &[Entry], query: &str) -> Vec<usize> {
         let atoms = atoms(query);
         let now = SystemTime::now();
-        let mut scored: Vec<(u32, usize)> = entries
-            .iter()
-            .enumerate()
-            .filter_map(|(i, e)| {
-                let mut score = 0;
-                if !atoms.is_empty() {
-                    let whole = e.whole();
-                    for atom in &atoms {
-                        score += self.score(atom, e, &whole)?;
-                    }
-                    score += freshness(e.recent, now);
-                }
-                Some((score, i))
+        let mut scored = if entries.len() <= SHARED || atoms.is_empty() {
+            self.scores(entries, 0, &atoms, now)
+        } else {
+            let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(8));
+            let size = entries.len().div_ceil(threads);
+            let atoms = &atoms;
+            std::thread::scope(|s| {
+                let parts: Vec<_> = entries
+                    .chunks(size)
+                    .enumerate()
+                    .map(|(n, part)| {
+                        s.spawn(move || Ranker::default().scores(part, n * size, atoms, now))
+                    })
+                    .collect();
+                let done = parts.into_iter().map(|p| p.join().unwrap_or_default());
+                done.flatten().collect()
             })
-            .collect();
+        };
         scored.sort_by(|&(s, i), &(t, j)| {
             let (a, b) = (&entries[i], &entries[j]);
             t.cmp(&s)
@@ -91,8 +110,31 @@ impl Ranker {
         scored.into_iter().map(|(_, i)| i).collect()
     }
 
-    fn score(&mut self, atom: &Atom, e: &Entry, whole: &str) -> Option<u32> {
-        let in_path = atom.score(Utf32Str::new(whole, &mut self.chars), &mut self.path);
+    /// The score and index of each of `entries` that matches; the first is
+    /// number `first`.
+    fn scores(
+        &mut self,
+        entries: &[Entry],
+        first: usize,
+        atoms: &[Atom],
+        now: SystemTime,
+    ) -> Vec<(u32, usize)> {
+        let each = entries.iter().enumerate();
+        each.filter_map(|(i, e)| {
+            let mut score = 0;
+            for atom in atoms {
+                score += self.score(atom, e)?;
+            }
+            if !atoms.is_empty() {
+                score += freshness(e.recent, now);
+            }
+            Some((score, first + i))
+        })
+        .collect()
+    }
+
+    fn score(&mut self, atom: &Atom, e: &Entry) -> Option<u32> {
+        let in_path = atom.score(Utf32Str::new(&e.whole, &mut self.chars), &mut self.path);
         if atom.negative {
             // Without the word anywhere, folder included.
             return in_path.map(u32::from);
@@ -115,8 +157,7 @@ impl Ranker {
                 continue;
             }
             at.clear();
-            let whole = e.whole();
-            let text = Utf32Str::new(&whole, &mut self.chars);
+            let text = Utf32Str::new(&e.whole, &mut self.chars);
             if atom.indices(text, &mut self.path, &mut at).is_some() {
                 for i in at.iter().map(|&i| i as usize) {
                     if i < folder_len {
@@ -149,13 +190,7 @@ mod tests {
 
     fn entry(path: &str) -> Entry {
         let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
-        Entry {
-            path: path.into(),
-            name: name.into(),
-            folder: folder.into(),
-            recent: None,
-            modified: None,
-        }
+        Entry::new(path.into(), name, folder)
     }
 
     fn days_ago(n: u64) -> Option<SystemTime> {
@@ -182,6 +217,24 @@ mod tests {
             of(&["n/板块重建.docx", "n/a.docx"], "板重"),
             ["n/板块重建.docx"]
         );
+    }
+
+    #[test]
+    fn accents_match_however_they_are_stored() {
+        let all = ["n/Mu\u{308}ller.docx"];
+        for query in ["müller", "mu\u{308}ller", "muller"] {
+            assert_eq!(of(&all, query).len(), 1, "{query}");
+        }
+    }
+
+    #[test]
+    fn long_lists_rank_as_short_ones() {
+        let all: Vec<Entry> = (0..SHARED + 10)
+            .map(|i| entry(&format!("n/plume-{i}.docx")))
+            .collect();
+        let order = Ranker::default().rank(&all, "'plume-4007.");
+        assert_eq!(order, [4007]);
+        assert_eq!(Ranker::default().rank(&all, "plume").len(), all.len());
     }
 
     #[test]
@@ -246,7 +299,12 @@ mod tests {
             })
             .collect();
         let mut r = Ranker::default();
-        for query in ["p", "mantle plu", "plates 12 flow 99"] {
+        for query in [
+            "p",
+            "mantle plu",
+            "plates 12 flow 99",
+            "man flow plu pla docx",
+        ] {
             let start = std::time::Instant::now();
             let n = r.rank(&all, query).len();
             let took = start.elapsed();

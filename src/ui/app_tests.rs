@@ -410,3 +410,114 @@ fn without_library_folders_the_finder_says_how_to_set_them() {
         s.text()
     );
 }
+
+#[test]
+fn an_error_outlives_the_files_that_load_after_it() {
+    let dir = Folder::new("open_errors");
+    let b = dir.word("b.docx");
+    std::fs::write(dir.0.join("bad.docx"), b"no").unwrap();
+    let mut s = Screen::with(vec![long("a")]);
+    let files = [dir.0.join("gone.docx"), dir.0.join("bad.docx"), b];
+    for (i, p) in files.iter().enumerate() {
+        s.app.open_path(p, Goes::Behind(i));
+    }
+    s.settle();
+    let message = s.app.message.clone().unwrap();
+    assert!(message.contains("gone.docx") && message.contains("bad.docx"));
+    assert_eq!(s.app.tab_names(), ["a.docx", "b.docx"]);
+}
+
+#[test]
+fn a_file_does_not_load_between_two_keys() {
+    let dir = Folder::new("open_midway");
+    let a = dir.word("a.docx");
+    let mut s = Screen::with(vec![long("x"), long("y")]);
+    s.keys(" bj");
+    s.app.open_path(&a, Goes::Front);
+    std::thread::sleep(Duration::from_millis(300));
+    s.app.tick();
+    // Moving the mouse is not an answer either.
+    s.app.handle_event(Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Moved,
+        column: 1,
+        row: 1,
+        modifiers: KeyModifiers::NONE,
+    }));
+    s.keys("a");
+    assert_eq!(s.front(), "x.docx");
+    s.keys(" f");
+    s.app.tick();
+    s.keys("h");
+    assert!(s.app.picker.is_some());
+    s.keys("\x1b\x1b");
+    s.settle();
+    assert_eq!(s.front(), "a.docx");
+}
+
+#[test]
+fn asking_for_a_file_that_is_loading_brings_it_to_the_front() {
+    let dir = Folder::new("open_twice");
+    let b = dir.word("b.docx");
+    let mut s = Screen::with(vec![long("a")]);
+    s.app.open_path(&b, Goes::Behind(0));
+    s.app.open_path(&b, Goes::Front);
+    s.settle();
+    assert_eq!(s.app.tab_count(), 2);
+    assert_eq!(s.front(), "b.docx");
+}
+
+#[test]
+fn a_deleted_file_goes_back_to_the_finder() {
+    let dir = Folder::new("find_deleted");
+    let a = dir.word("a.docx");
+    let mut s = library(&dir);
+    s.keys(" ff");
+    s.settle();
+    std::fs::remove_file(a).unwrap();
+    s.keys("\r");
+    assert!(s.app.finder.is_some() && s.app.message_is_error);
+}
+
+#[test]
+fn tab_completion_goes_into_the_only_folder() {
+    let dir = Folder::new("complete");
+    dir.word("drafts/one.docx");
+    std::fs::write(dir.0.join("drafts/x.pdf"), b"").unwrap();
+    let mut s = Screen::new();
+    s.keys(&format!(
+        ":e {}{}dr",
+        dir.0.display(),
+        std::path::MAIN_SEPARATOR
+    ));
+    let tab = KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
+    s.app.handle_event(Event::Key(tab));
+    s.app.handle_event(Event::Key(tab));
+    let typed = &s.app.cmdline.as_ref().unwrap().edit.text;
+    assert!(typed.ends_with("one.docx"), "{typed}");
+}
+
+#[test]
+fn marks_stay_on_changed_text_in_another_review_mode() {
+    use crate::document::view::ViewMode;
+    use crate::document::{DocumentElement, Revision, RevisionKind};
+    use crate::layout::{test_util::run, TextPos};
+    let mut gone = run("old ");
+    gone.meta.change = Some(Revision {
+        kind: RevisionKind::Delete,
+        ..Default::default()
+    });
+    let changed = DocumentElement::Paragraph {
+        runs: vec![run("the "), gone, run("plume")],
+    };
+    let d = doc(vec![para("first"), changed]);
+    let mut s = Screen::with(vec![d]);
+    s.app.set_review(ViewMode::Final);
+    s.draw();
+    let at = TextPos { block: 1, ch: 0 };
+    s.app.tab.reader.marks.map.insert('a', at);
+    let saved = s.app.tab.saved_state(&[]).unwrap();
+    assert_eq!(saved.mark_texts[&'a'], "the plume");
+    s.app.set_review(ViewMode::Markup);
+    s.draw();
+    assert_eq!(s.app.tab.relocated(saved).marks[&'a'], at);
+}

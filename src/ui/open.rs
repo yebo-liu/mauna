@@ -25,7 +25,6 @@ pub(super) enum Goes {
 /// A file that has loaded, or failed to.
 struct Loaded {
     path: PathBuf,
-    goes: Goes,
     result: Result<(Document, Figures)>,
 }
 
@@ -33,7 +32,7 @@ struct Loaded {
 pub(super) struct Opener {
     send: Sender<Loaded>,
     receive: Receiver<Loaded>,
-    loading: Vec<PathBuf>,
+    loading: Vec<(PathBuf, Goes)>,
     ready: VecDeque<Loaded>,
 }
 
@@ -55,10 +54,7 @@ impl Opener {
     }
 }
 
-/// `path` from the root, without asking the disk.
-pub(super) fn absolute(path: &Path) -> PathBuf {
-    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
-}
+pub(super) use crate::state::absolute;
 
 /// The same file, whatever links lead to it.
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -86,15 +82,18 @@ impl App {
             }
             return;
         }
-        if self.opener.loading.contains(&path) {
-            return;
-        }
         if !path.exists() {
-            return self.error(format!("File not found: {}", path.display()));
+            return self.cannot_open(format!("File not found: {}", path.display()));
         }
         if goes == Goes::Front {
             self.message = Some(format!("Opening {}…", file_name(&path)));
             self.message_is_error = false;
+        }
+        if let Some((_, to)) = self.opener.loading.iter_mut().find(|(p, _)| *p == path) {
+            if goes == Goes::Front {
+                *to = goes;
+            }
+            return;
         }
         let options = ImageOptions {
             enabled: self.images,
@@ -103,7 +102,7 @@ impl App {
         // Only this thread may ask the terminal how it draws pictures.
         let graphics = self.images.then(|| self.graphics());
         let send = self.opener.send.clone();
-        self.opener.loading.push(path.clone());
+        self.opener.loading.push((path.clone(), goes));
         std::thread::spawn(move || {
             let load = || {
                 let document = document::load_document(&path, options)?;
@@ -116,7 +115,7 @@ impl App {
             // A panic in a parser must not leave the file loading for ever.
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(load))
                 .unwrap_or_else(|_| Err(anyhow::anyhow!("mauna could not read this file")));
-            let _ = send.send(Loaded { path, goes, result });
+            let _ = send.send(Loaded { path, result });
         });
     }
 
@@ -132,25 +131,34 @@ impl App {
     pub(super) fn take_loaded(&mut self) -> bool {
         self.opener.ready.extend(self.opener.receive.try_iter());
         let typing = self.cmdline.is_some() || self.tab.reader.mode == Mode::Prompt;
-        if typing || self.picker.is_some() || self.finder.is_some() {
+        // Nor between two keys of one command, nor while letters wait for one.
+        let midway =
+            self.tab_letters || !self.parser.is_idle() || self.tab.reader.mode == Mode::Label;
+        if typing || midway || self.picker.is_some() || self.finder.is_some() {
             return false;
         }
         let mut changed = false;
         while let Some(loaded) = self.opener.ready.pop_front() {
-            self.opener.loading.retain(|p| *p != loaded.path);
-            self.finish_open(loaded);
+            let mut at = self.opener.loading.iter();
+            let at = at.position(|(p, _)| *p == loaded.path);
+            let goes = at.map_or(Goes::Front, |i| self.opener.loading.remove(i).1);
+            self.finish_open(loaded, goes);
             changed = true;
         }
         changed
     }
 
-    fn finish_open(&mut self, loaded: Loaded) {
+    fn finish_open(&mut self, loaded: Loaded, goes: Goes) {
         match loaded.result {
             Ok((document, figures)) => {
-                self.message = document::convert::notice(&loaded.path);
-                self.message_is_error = false;
+                let notice = document::convert::notice(&loaded.path);
+                // A file that loads behind leaves an error where it is.
+                if goes == Goes::Front || (notice.is_some() && !self.message_is_error) {
+                    self.message = notice;
+                    self.message_is_error = false;
+                }
                 let mut tab = self.new_tab(document, figures, Startup::default());
-                match loaded.goes {
+                match goes {
                     Goes::Front => self.show_in_front(tab),
                     Goes::Behind(n) => {
                         tab.order = Some(n);
@@ -166,14 +174,18 @@ impl App {
                 // The status line has one row: the first line of the reason.
                 let reason = e.to_string();
                 let reason = reason.lines().next().unwrap_or_default();
-                let text = format!("{}: {reason}", file_name(&loaded.path));
-                // With nothing else open, back to choosing a file.
-                if self.tab.blank && !self.opener.is_loading() {
-                    self.open_finder(self.last_scope.clone());
-                }
-                self.error(text);
+                self.cannot_open(format!("{}: {reason}", file_name(&loaded.path)));
             }
         }
+    }
+
+    /// Say why a file did not open; with nothing else open, go back to
+    /// choosing one.
+    fn cannot_open(&mut self, reason: String) {
+        if self.tab.blank && !self.opener.is_loading() {
+            self.open_finder(self.last_scope.clone());
+        }
+        self.also_error(reason);
     }
 
     /// A tab for `document`, at the place saved for it.

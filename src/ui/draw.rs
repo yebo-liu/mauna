@@ -309,14 +309,7 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
     };
     let base = app.background.status();
 
-    let file = app
-        .tab
-        .document
-        .metadata
-        .file_path
-        .rsplit('/')
-        .next()
-        .unwrap_or("");
+    let file = super::open::file_name(app.tab.path());
     let l = &app.tab.layout;
     let cursor = app.tab.reader.cursor;
     let section = l

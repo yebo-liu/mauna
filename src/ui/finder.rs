@@ -145,16 +145,11 @@ impl Finder {
 }
 
 fn entry(path: PathBuf, modified: Option<std::time::SystemTime>, roots: &[PathBuf]) -> Entry {
-    Entry {
-        name: super::open::file_name(&path),
-        folder: path
-            .parent()
-            .map(|folder| from_root(folder, roots))
-            .unwrap_or_default(),
-        recent: None,
-        modified,
-        path,
-    }
+    let name = super::open::file_name(&path);
+    let folder = path.parent().map(|folder| from_root(folder, roots));
+    let mut e = Entry::new(path, &name, &folder.unwrap_or_default());
+    e.modified = modified;
+    e
 }
 
 /// A folder as shown and searched: from the name of the root it is under

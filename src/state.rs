@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     fs,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     time::{Duration, SystemTime},
 };
 
@@ -47,6 +47,10 @@ pub struct DocumentState {
     /// edited (see `reader::place`).
     #[serde(default)]
     pub pos_text: String,
+    /// The review mode those texts were read in: Final leaves deleted words
+    /// out. Empty in older files.
+    #[serde(default)]
+    pub review: String,
     #[serde(default)]
     pub top_text: String,
     #[serde(default)]
@@ -68,6 +72,7 @@ impl Default for DocumentState {
             folds: Vec::new(),
             command_history: Vec::new(),
             pos_text: String::new(),
+            review: String::new(),
             top_text: String::new(),
             mark_texts: HashMap::new(),
             fold_texts: Vec::new(),
@@ -78,10 +83,22 @@ impl Default for DocumentState {
 /// The name a document's state is saved under: its absolute path, so that
 /// `paper.docx` and `~/work/paper.docx` share one entry.
 fn key(path: &Path) -> String {
-    std::path::absolute(path)
-        .unwrap_or_else(|_| path.to_path_buf())
-        .to_string_lossy()
-        .to_string()
+    absolute(path).to_string_lossy().to_string()
+}
+
+/// `path` from the root, without `..`. Links are left as they are, except
+/// those a `..` comes after: only the disk knows where it leads.
+pub fn absolute(path: &Path) -> PathBuf {
+    let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let parts: Vec<Component> = full.components().collect();
+    let Some(last) = parts.iter().rposition(|c| *c == Component::ParentDir) else {
+        return full;
+    };
+    let above: PathBuf = parts[..=last].iter().collect();
+    match above.canonicalize() {
+        Ok(above) => above.join(parts[last + 1..].iter().collect::<PathBuf>()),
+        Err(_) => full,
+    }
 }
 
 /// Global state manager for all documents
@@ -136,7 +153,11 @@ impl StateManager {
 
     /// Get state for a document
     pub fn get_state(&self, file_path: &Path) -> Option<DocumentState> {
-        self.documents.get(&key(file_path)).cloned()
+        self.documents
+            .get(&key(file_path))
+            // Older versions saved under the path as it was typed.
+            .or_else(|| self.documents.get(&*file_path.to_string_lossy()))
+            .cloned()
     }
 
     /// The documents read before and when, in no order.
@@ -148,6 +169,7 @@ impl StateManager {
 
     /// Update state for a document
     pub fn set_state(&mut self, file_path: &Path, state: DocumentState) {
+        self.documents.remove(&*file_path.to_string_lossy());
         self.documents.insert(key(file_path), state);
     }
 
@@ -196,6 +218,30 @@ mod tests {
         manager.set_state(Path::new("a b.docx"), DocumentState::default());
         let absolute = std::env::current_dir().unwrap().join("a b.docx");
         assert!(manager.get_state(&absolute).is_some());
+    }
+
+    #[test]
+    fn a_path_with_parent_folders_is_the_same_document() {
+        let here = std::env::current_dir().unwrap().canonicalize().unwrap();
+        assert_eq!(absolute(Path::new("src/../a.docx")), here.join("a.docx"));
+        let gone = Path::new("no such folder/../a.docx");
+        assert!(absolute(gone).ends_with("a.docx"));
+    }
+
+    #[test]
+    fn a_relative_path_saved_by_an_older_version_is_found_and_renamed() {
+        let mut manager = StateManager::new();
+        let old = DocumentState {
+            scroll_offset: 7,
+            ..DocumentState::default()
+        };
+        manager.documents.insert("a.docx".into(), old);
+        let path = Path::new("a.docx");
+        let state = manager.get_state(path).unwrap();
+        assert_eq!(state.scroll_offset, 7);
+        manager.set_state(path, state);
+        assert_eq!(manager.documents.len(), 1);
+        assert!(!manager.documents.contains_key("a.docx"));
     }
 
     #[test]
