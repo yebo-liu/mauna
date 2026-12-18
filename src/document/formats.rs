@@ -4,7 +4,21 @@
 use std::path::Path;
 
 /// Extensions of readable files, lower case.
-pub const EXTENSIONS: &[&str] = &["docx", "doc", "docm", "dotx", "dotm"];
+pub const EXTENSIONS: &[&str] = &["docx", "doc", "docm", "dotx", "dotm", "md", "markdown"];
+
+/// Extensions of Markdown files, lower case.
+const MARKDOWN: &[&str] = &["md", "markdown"];
+
+/// Whether `path` is read as Markdown.
+pub fn is_markdown(path: &Path) -> bool {
+    has_extension(path, MARKDOWN)
+}
+
+fn has_extension(path: &Path, extensions: &[&str]) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| extensions.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
 
 /// Whether mauna opens files named like `path`. Word's lock files
 /// (`~$paper.docx`) are not documents.
@@ -15,9 +29,7 @@ pub fn is_readable(path: &Path) -> bool {
     {
         return false;
     }
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+    has_extension(path, EXTENSIONS)
 }
 
 #[cfg(test)]
@@ -26,7 +38,14 @@ mod tests {
 
     #[test]
     fn readable_by_extension_whatever_the_case() {
-        for name in ["a.docx", "A.DOCX", "x/板块 1.doc", "t.dotm"] {
+        for name in [
+            "a.docx",
+            "A.DOCX",
+            "x/板块 1.doc",
+            "t.dotm",
+            "n.md",
+            "N.Markdown",
+        ] {
             assert!(is_readable(Path::new(name)), "{name}");
         }
         for name in ["~$a.docx", "a.pdf", "docx", ".docx", "a.docx.bak", ""] {

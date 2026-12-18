@@ -11,7 +11,7 @@ mod line;
 pub mod search;
 #[cfg(test)]
 pub mod test_util;
-mod wrap;
+pub mod wrap;
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;

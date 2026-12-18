@@ -8,8 +8,10 @@
 pub(crate) mod cleanup;
 pub mod convert;
 pub mod formats;
+pub mod highlight;
 pub(crate) mod io;
 pub(crate) mod loader;
+pub mod markdown;
 pub mod models;
 pub(crate) mod parsing;
 pub mod query;

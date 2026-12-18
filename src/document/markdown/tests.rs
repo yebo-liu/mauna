@@ -1,0 +1,365 @@
+use super::links::tests::Folder;
+use super::*;
+use crate::layout::test_util::line_text;
+use crate::layout::{DocLayout, LayoutOptions};
+
+fn read(text: &str) -> Document {
+    parse(text, Path::new("/nowhere/note.md"))
+}
+
+/// The document drawn `width` columns wide, folds as they start.
+fn drawn(d: &Document, width: u16) -> Vec<String> {
+    let options = LayoutOptions {
+        folds: d.closed_at_first().collect(),
+        ..LayoutOptions::default()
+    };
+    let l = DocLayout::build(d, width, &options);
+    l.lines
+        .iter()
+        .map(|v| line_text(v).trim_end().to_string())
+        .collect()
+}
+
+fn show(text: &str) -> Vec<String> {
+    drawn(&read(text), 60)
+}
+
+fn runs(d: &Document, i: usize) -> &[FormattedRun] {
+    match &d.elements[i] {
+        DocumentElement::Paragraph { runs } => runs,
+        DocumentElement::List { items, .. } => &items[0].runs,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The run that says `text`.
+fn run<'a>(d: &'a Document, i: usize, text: &str) -> &'a FormattedRun {
+    runs(d, i)
+        .iter()
+        .find(|r| r.text == text)
+        .unwrap_or_else(|| panic!("{text:?} in {:?}", runs(d, i)))
+}
+
+#[test]
+fn words_in_their_styles() {
+    let d = read("a *b* **c** ~~d~~ `e` ==f== **粗体**中文 <u>g</u> H<sub>2</sub>O");
+    assert!(run(&d, 0, "b").formatting.italic);
+    assert!(run(&d, 0, "c").formatting.bold);
+    assert!(run(&d, 0, "d").formatting.strikethrough);
+    assert!(run(&d, 0, "e").formatting.code);
+    assert!(run(&d, 0, "f").formatting.highlight);
+    assert!(run(&d, 0, "粗体").formatting.bold);
+    assert!(run(&d, 0, "g").formatting.underline);
+    assert!(runs(&d, 0).last().unwrap().text.ends_with("H₂O"));
+}
+
+#[test]
+fn headings_lists_and_rules() {
+    assert_eq!(
+        show("# Top\n\nText\n\n## Sub `code`\n\n- one\n- two\n  - deep\n- [ ] open\n- [x] done\n\n3. three\n4. four\n\n---\nend"),
+        [
+            "■ Top", "", "Text", "", "  ▶ Sub code", "", "• one", "• two", "  • deep",
+            "☐ open", "☑ done", "", "3. three", "4. four", "",
+            &"─".repeat(60), "", "end",
+        ]
+    );
+}
+
+#[test]
+fn properties_are_one_closed_line() {
+    let text = "---\ntitle: \"My paper\"\ntags:\n  - a\ndate: 2026-12-18\n---\n\nBody";
+    let d = read(text);
+    assert_eq!(d.title, "My paper");
+    assert_eq!(
+        drawn(&d, 60),
+        ["▸ Properties: title, tags, date  ⋯ 5 lines", "", "Body"]
+    );
+    let open = DocLayout::build(&d, 60, &LayoutOptions::default());
+    assert_eq!(line_text(&open.lines[0]), "▾ Properties: title, tags, date");
+    assert_eq!(line_text(&open.lines[1]), "title: \"My paper\"");
+    // Never closed, it is no front matter; empty, it says nothing.
+    assert!(show("---\ntitle: x\n\nBody").contains(&"Body".to_string()));
+    assert_eq!(show("---\n---\nBody"), ["Body"]);
+}
+
+#[test]
+fn callouts_and_quotes_have_bars() {
+    assert_eq!(
+        show("> [!warning] Take *care*\n> First\n>\n> - item\n>\n> > deeper\n\nafter"),
+        [
+            "▌ ▾ Take care",
+            "▌ First",
+            "▌",
+            "▌ • item",
+            "▌",
+            "▌ │ deeper",
+            "",
+            "after",
+        ]
+    );
+    assert_eq!(show("> [!tip]"), ["▌ Tip"]);
+    assert_eq!(
+        show("> [!note]- Hidden\n> body\n\nafter"),
+        ["▌ ▸ Hidden  ⋯ 2 lines", "", "after"]
+    );
+    // A callout wraps inside its bar.
+    let wrapped = drawn(&read("> one two three four five six"), 14);
+    assert_eq!(wrapped, ["│ one two", "│ three four", "│ five six"]);
+}
+
+#[test]
+fn code_and_tables_inside_other_things() {
+    let d = read(
+        "- item\n\n  ```py\n  x = 1\n  ```\n\n  more\n- next\n\n> | a | b |\n> |---|---|\n> | 1 | 2 |\n>\n> # Not a section\n",
+    );
+    let text = drawn(&d, 60);
+    assert_eq!(
+        text,
+        [
+            "• item",
+            "",
+            "  py",
+            "  x = 1",
+            "",
+            "  more",
+            "",
+            "• next",
+            "",
+            "│ a   │ b",
+            "│ ────┼────",
+            "│ 1   │ 2",
+            "│",
+            "│ Not a section",
+        ]
+    );
+    assert!(crate::document::generate_outline(&d).is_empty());
+}
+
+#[test]
+fn source_code_stays_as_typed() {
+    let code = "let a = [[x]]; // $1 @smith2020 #tag\n\tindented";
+    let d = read(&format!("```rust\n{code}\n```\n\n`[[x]] @a2020 #b $y$`"));
+    let DocumentElement::CodeBlock {
+        text,
+        language,
+        tokens,
+    } = &d.elements[0]
+    else {
+        panic!()
+    };
+    assert_eq!(text, code);
+    assert_eq!(language.as_deref(), Some("rust"));
+    let all: usize = tokens.iter().map(|t| t.0).sum();
+    assert_eq!(all, code.chars().count());
+    assert_eq!(runs(&d, 1).len(), 1);
+    assert!(d.citations.is_empty());
+}
+
+#[test]
+fn money_is_not_maths() {
+    let d = read("It cost $5 and $6, and $x^2$ is maths.\n\n$$\na+b\n$$\n\nHere: $$c$$");
+    assert_eq!(
+        runs(&d, 0)[0].text,
+        "It cost $5 and $6, and $x^2$ is maths."
+    );
+    assert!(matches!(&d.elements[1], DocumentElement::Equation { latex, .. } if latex == "a+b"));
+    assert!(matches!(&d.elements[3], DocumentElement::Equation { latex, .. } if latex == "c"));
+}
+
+#[test]
+fn single_line_breaks() {
+    // Standard Markdown joins lines, with no space in Chinese.
+    assert_eq!(show("one\ntwo"), ["one two"]);
+    assert_eq!(show("一行\n两行"), ["一行两行"]);
+    assert_eq!(show("one  \ntwo<br>three"), ["one", "two", "three"]);
+    let vault = Folder::new("md_breaks", &[".obsidian/app.json", "n.md"]);
+    let d = parse("one\ntwo", &vault.0.join("n.md"));
+    assert_eq!(drawn(&d, 60), ["one", "two"]);
+}
+
+#[test]
+fn footnotes_are_notes() {
+    let d = read("Text[^b] and[^a].\n\n[^a]: About a\n[^b]: About b\n\n    second");
+    assert_eq!(d.notes.len(), 2);
+    assert_eq!(d.notes[0].text, "About b\nsecond");
+    let first = run(&d, 0, "¹");
+    assert_eq!(first.meta.note, Some(0));
+    let inline = read("Text^[an aside].");
+    assert_eq!(inline.notes[0].text, "an aside");
+}
+
+#[test]
+fn citations_tags_and_handles() {
+    let d = read(
+        "See [@smith2020, p. 4; @Lee_Plume2019] and @jones2018. Not @someone, a@b2.com or [x@y2].",
+    );
+    let keys: Vec<Vec<&str>> = d
+        .citations
+        .iter()
+        .map(|c| {
+            c.items
+                .iter()
+                .filter_map(|i| i.citekey.as_deref())
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        keys,
+        [vec!["smith2020", "Lee_Plume2019"], vec!["jones2018"]]
+    );
+    assert_eq!(d.citations[0].text, "[@smith2020, p. 4; @Lee_Plume2019]");
+    assert_eq!(run(&d, 0, "@jones2018").meta.citation, Some(1));
+    let d = read("Text #dune/sand and #2020 and (#板块) a#b");
+    let tags: Vec<&str> = runs(&d, 0)
+        .iter()
+        .filter(|r| r.formatting.tag)
+        .map(|r| r.text.as_str())
+        .collect();
+    assert_eq!(tags, ["#dune/sand", "#板块"]);
+}
+
+#[test]
+fn links_lead_to_files() {
+    let dir = Folder::new("md_links", &["n.md", "other note.md", ".obsidian/app.json"]);
+    let d = parse(
+        "[[other note#Part|that]] [[gone]] [a](other%20note.md) [b](https://x.org) [c](#top) ![[other note]] [](other%20note.md)\n\nEnd ^here",
+        &dir.0.join("n.md"),
+    );
+    let other = dir.0.join("other note.md").display().to_string();
+    let link = |text| run(&d, 0, text).meta.link.clone().unwrap();
+    assert_eq!(link("that"), format!("{other}#Part"));
+    assert_eq!(link("gone"), "missing:gone");
+    assert_eq!(link("a"), other);
+    assert_eq!(link("b"), "https://x.org");
+    assert_eq!(link("c"), "#top");
+    assert_eq!(link("other note"), other);
+    assert_eq!(d.places["here"], (1, 0));
+    assert_eq!(runs(&d, 1)[0].text, "End");
+}
+
+#[test]
+fn pictures_stand_by_themselves() {
+    let dir = Folder::new(
+        "md_pictures",
+        &["n.md", "img/a b.png", ".obsidian/app.json"],
+    );
+    let d = parse(
+        "Before ![A map|300](img/a%20b.png) after\n\n![[a b.png]]\n\n![gone](no.png)\n\n![web](https://x.org/a.png)\n\n![[paper.pdf]]",
+        &dir.0.join("n.md"),
+    );
+    let picture = |i: usize| match &d.elements[i] {
+        DocumentElement::Image {
+            description,
+            width,
+            image_path,
+            ..
+        } => (description.clone(), *width, image_path.clone()),
+        other => panic!("{other:?}"),
+    };
+    let file = Some(dir.0.join("img/a b.png"));
+    assert_eq!(picture(1), ("A map".into(), Some(300), file.clone()));
+    assert_eq!(runs(&d, 2)[0].text, "after");
+    assert_eq!(picture(3), ("a b.png".into(), None, file));
+    assert!(runs(&d, 4)[0].text.contains("no such file"));
+    assert_eq!(
+        runs(&d, 5)[0].meta.link.as_deref(),
+        Some("https://x.org/a.png")
+    );
+    assert_eq!(runs(&d, 6)[0].text, "paper.pdf");
+}
+
+#[test]
+fn table_cells_keep_links_and_alignment() {
+    let d = read("| a | b | c |\n|:-:|--:|---|\n| **x** y | [l](https://x.org) | 3 |");
+    let DocumentElement::Table { table } = &d.elements[0] else {
+        panic!()
+    };
+    let row = &table.rows[0];
+    assert_eq!(row[0].content, "x y");
+    assert!(row[0].runs()[0].formatting.bold);
+    assert_eq!(row[0].alignment, TextAlignment::Center);
+    assert_eq!(row[1].alignment, TextAlignment::Right);
+    assert_eq!(row[2].alignment, TextAlignment::Left);
+    assert_eq!(row[1].runs()[0].meta.link.as_deref(), Some("https://x.org"));
+}
+
+#[test]
+fn html_people_write() {
+    assert_eq!(
+        show("<h1 align=\"center\">Title</h1>\n<p align=\"center\">\n  <b>Bold</b> words &amp; more\n</p>\n\n<!-- hidden -->\n\n%%\nhidden\n%%\n\nEnd %%gone%%"),
+        ["■ Title", "", "Bold words & more", "", "End"]
+    );
+    assert_eq!(
+        show("<details>\n<summary>More</summary>\n\nInside **here**\n\n</details>\n\nAfter"),
+        ["▸ More  ⋯ 2 lines", "", "After"]
+    );
+    // Never closed, or closed twice.
+    assert_eq!(show("<details open>\n\nInside"), ["▾ Details", "Inside"]);
+    assert_eq!(show("</details>\n\nText"), ["Text"]);
+}
+
+#[test]
+fn files_as_they_come() {
+    assert!(show("").len() <= 1);
+    assert_eq!(
+        show("\u{feff}# Top\r\n\r\none\r\ntwo\r\n"),
+        ["■ Top", "", "one two"]
+    );
+    for odd in [
+        "- ",
+        "1.",
+        "> ",
+        "```",
+        "|a|\n|-|",
+        "[[",
+        "[[]]",
+        "![[]]",
+        "[](",
+        "[]()",
+        "![]()",
+        "$$",
+        "%%",
+        "==",
+        "[^1]",
+        "[^1]: x",
+        "> [!]",
+        "> [!note",
+        "<",
+        "<details",
+        "- [ ]",
+        "^a",
+        "@",
+        "[@]",
+        "#",
+        "- ```\n  x",
+        "* * *\n- \n  - \n    - x",
+        "\u{0}a\tb",
+    ] {
+        for width in [1, 2, 7, 40] {
+            drawn(&read(odd), width);
+        }
+    }
+}
+
+#[test]
+fn deep_nesting_is_shown_at_any_width() {
+    let text = format!("{}deep", "> ".repeat(60));
+    for width in [1, 10, 40, 200] {
+        let all = drawn(&read(&text), width).concat();
+        assert!(all.replace(['│', ' '], "").ends_with("deep"), "{width}");
+    }
+    let list: String = (0..60)
+        .map(|i| format!("{}- item\n", "  ".repeat(i)))
+        .collect();
+    drawn(&read(&list), 30);
+}
+
+#[test]
+fn bytes_that_are_no_text() {
+    let dir = Folder::new("md_bytes", &["n.md"]);
+    let path = dir.0.join("n.md");
+    std::fs::write(&path, b"caf\xe9 ok").unwrap();
+    let d = load(&path, ImageOptions::default()).unwrap();
+    assert!(d.notice.is_some());
+    assert_eq!(drawn(&d, 40), ["caf\u{fffd} ok"]);
+}

@@ -151,7 +151,10 @@ impl App {
     fn finish_open(&mut self, loaded: Loaded, goes: Goes) {
         match loaded.result {
             Ok((document, figures)) => {
-                let notice = document::convert::notice(&loaded.path);
+                let notice = document
+                    .notice
+                    .clone()
+                    .or_else(|| document::convert::notice(&loaded.path));
                 // A file that loads behind leaves an error where it is.
                 if goes == Goes::Front || (notice.is_some() && !self.message_is_error) {
                     self.message = notice;

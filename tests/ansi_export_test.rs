@@ -163,6 +163,7 @@ fn create_test_document() -> Document {
         citations: Vec::new(),
         frames: Default::default(),
         places: Default::default(),
+        notice: None,
     }
 }
 
@@ -230,6 +231,7 @@ fn create_formatted_document() -> Document {
         citations: Vec::new(),
         frames: Default::default(),
         places: Default::default(),
+        notice: None,
     }
 }
 
@@ -277,6 +279,7 @@ fn create_colored_document() -> Document {
         citations: Vec::new(),
         frames: Default::default(),
         places: Default::default(),
+        notice: None,
     }
 }
 
@@ -346,6 +349,7 @@ fn create_list_document() -> Document {
         citations: Vec::new(),
         frames: Default::default(),
         places: Default::default(),
+        notice: None,
     }
 }
 
@@ -416,6 +420,7 @@ fn create_table_document() -> Document {
         citations: Vec::new(),
         frames: Default::default(),
         places: Default::default(),
+        notice: None,
     }
 }
 

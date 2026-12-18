@@ -40,9 +40,22 @@ pub struct Document {
     /// element index. Word documents have none.
     #[serde(skip)]
     pub frames: HashMap<usize, Vec<Frame>>,
-    /// Elements a link can name (`[[note#^id]]`), by name.
+    /// What a link can name (`[[note#^id]]`): an element, and which of its
+    /// blocks.
     #[serde(skip)]
-    pub places: HashMap<String, usize>,
+    pub places: HashMap<String, (usize, usize)>,
+    /// Something to tell the reader when the document opens.
+    #[serde(skip)]
+    pub notice: Option<String>,
+}
+
+impl Document {
+    /// The folds that are closed until the reader opens them.
+    pub fn closed_at_first(&self) -> impl Iterator<Item = usize> + '_ {
+        let each = self.elements.iter().enumerate();
+        each.filter(|(_, e)| matches!(e, DocumentElement::Fold { closed: true, .. }))
+            .map(|(i, _)| i)
+    }
 }
 
 /// Something an element of a Markdown file is inside.

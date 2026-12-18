@@ -74,6 +74,7 @@ pub fn view(doc: &Document, mode: ViewMode) -> Document {
         citations: doc.citations.clone(),
         frames: Default::default(),
         places: Default::default(),
+        notice: None,
     }
 }
 
@@ -212,6 +213,7 @@ mod tests {
             citations: Vec::new(),
             frames: Default::default(),
             places: Default::default(),
+            notice: None,
         }
     }
 

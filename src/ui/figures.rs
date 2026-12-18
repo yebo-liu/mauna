@@ -21,6 +21,9 @@ struct Figure {
     image: DynamicImage,
     /// Terminal rows per column of width (keeps the picture's aspect ratio).
     aspect: f32,
+    /// Columns it is drawn over at most: a small picture in a Markdown file
+    /// is not blown up.
+    most: Option<u16>,
     protocol: Option<StatefulProtocol>,
 }
 
@@ -61,6 +64,7 @@ impl Figures {
         for (index, element) in document.elements.iter().enumerate() {
             let DocumentElement::Image {
                 image_path: Some(path),
+                width,
                 ..
             } = element
             else {
@@ -84,6 +88,10 @@ impl Figures {
                 index,
                 Figure {
                     aspect: h as f32 / w as f32 * cell_ratio,
+                    most: width.map(|px| {
+                        let cell = u32::from(cell_w.max(1));
+                        px.div_ceil(cell).clamp(1, u32::from(u16::MAX)) as u16
+                    }),
                     image,
                     protocol: None,
                 },
@@ -108,8 +116,11 @@ impl Figures {
         self.figures
             .iter()
             .map(|(&index, f)| {
+                let cols = f.most.map_or(cols, |most| most.min(cols));
                 let rows = (cols as f32 * f.aspect).round() as u16;
-                (index, rows.clamp(3, max_rows))
+                // An icon may be a row or two; a figure is at least three.
+                let least = if f.most.is_some() { 1 } else { 3 };
+                (index, rows.clamp(least, max_rows))
             })
             .collect()
     }
@@ -128,7 +139,8 @@ impl Figures {
         let (cell_w, cell_h) = (u32::from(cell_w.max(1)), u32::from(cell_h.max(1)));
         for f in &layout.figures {
             if let Some(fig) = self.figures.get_mut(&f.element) {
-                let w = u32::from(layout.width) * cell_w;
+                let cols = fig.most.map_or(layout.width, |m| m.min(layout.width));
+                let w = u32::from(cols) * cell_w;
                 let h = u32::from(f.rows) * cell_h;
                 let scaled = fig.image.resize(w, h, FilterType::Triangle);
                 fig.protocol = Some(picker.new_resize_protocol(scaled));

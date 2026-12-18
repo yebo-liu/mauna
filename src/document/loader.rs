@@ -61,6 +61,9 @@ struct ParsingState<'a> {
 /// 6. Post-processes elements (grouping lists, cleaning markers)
 /// 7. Returns a fully parsed Document
 pub fn load_document(file_path: &Path, image_options: ImageOptions) -> Result<Document> {
+    if super::formats::is_markdown(file_path) {
+        return super::markdown::load(file_path, image_options);
+    }
     // A Word 97-2003 .doc is read through a temporary .docx.
     if super::convert::format(file_path)? == super::convert::Format::Legacy {
         let converted = super::convert::to_docx(file_path)?;
@@ -151,6 +154,7 @@ fn load_docx(file_path: &Path, image_options: ImageOptions) -> Result<Document> 
         citations,
         frames: Default::default(),
         places: Default::default(),
+        notice: None,
     };
     // Citations typed as text, linked to the reference list.
     super::parsing::text_citations::link(&mut document);
@@ -202,7 +206,7 @@ fn build_comments(
 }
 
 /// Derive the document title from the file's stem (filename without extension).
-fn extract_title(file_path: &Path) -> String {
+pub(super) fn extract_title(file_path: &Path) -> String {
     file_path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -237,7 +241,11 @@ fn build_image_extractor(
     Ok(Some(extractor))
 }
 
-fn build_metadata(file_path: &Path, file_size: u64, word_count: usize) -> DocumentMetadata {
+pub(super) fn build_metadata(
+    file_path: &Path,
+    file_size: u64,
+    word_count: usize,
+) -> DocumentMetadata {
     DocumentMetadata {
         file_path: file_path.to_string_lossy().to_string(),
         file_size,

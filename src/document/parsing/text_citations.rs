@@ -589,6 +589,7 @@ mod tests {
             citations: vec![],
             frames: Default::default(),
             places: Default::default(),
+            notice: None,
         };
         link(&mut doc);
         assert_eq!(doc.citations.len(), 2);

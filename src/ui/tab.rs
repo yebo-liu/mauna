@@ -123,6 +123,7 @@ impl DocTab {
             citations: Vec::new(),
             frames: Default::default(),
             places: Default::default(),
+            notice: None,
         };
         DocTab {
             blank: true,

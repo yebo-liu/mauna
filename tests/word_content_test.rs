@@ -493,6 +493,7 @@ fn noted_document() -> Document {
         citations: Vec::new(),
         frames: Default::default(),
         places: Default::default(),
+        notice: None,
     }
 }
 

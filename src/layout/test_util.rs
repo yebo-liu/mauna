@@ -22,6 +22,7 @@ pub fn doc(elements: Vec<DocumentElement>) -> Document {
         citations: Vec::new(),
         frames: Default::default(),
         places: Default::default(),
+        notice: None,
     }
 }
 

@@ -1,0 +1,387 @@
+//! The text of a paragraph: comrak's inline nodes as runs, with pictures
+//! apart, and what comrak leaves in the text: citations and tags.
+
+use comrak::nodes::{AstNode, NodeValue};
+use once_cell::sync::Lazy;
+use regex::Regex;
+
+use super::html;
+use super::Reader;
+use crate::document::models::{
+    Citation, CitationSource, CitedItem, FormattedRun, RunMeta, TextFormatting,
+};
+use crate::document::parsing::runs::superscript;
+
+/// A part of a paragraph.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Piece {
+    Run(FormattedRun),
+    Picture {
+        /// The address as written, or a wikilink's target.
+        target: String,
+        wikilink: bool,
+        description: String,
+        /// `|300`, in pixels.
+        width: Option<u32>,
+    },
+    /// `$$…$$`
+    Math(String),
+    /// `^name` at the end of a paragraph.
+    Place(String),
+}
+
+/// A bracket that may cite: `[see @smith2020, p. 4; @lee2019]`.
+static BRACKET: Lazy<Regex> = Lazy::new(|| Regex::new(r"\[[^\[\]]*@[^\[\]]+\]").unwrap());
+/// A citekey in such a bracket.
+static KEY: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?:^|[\s;,\[(–—-])@(?:\{([^}]+)\}|([\p{L}\d_][\p{L}\d_:.#$%&+?<>~/-]*))").unwrap()
+});
+/// A citekey in running text. One without a year is more likely a person's
+/// handle.
+static BARE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?:^|[\s(;,–—])(@[\p{L}_][\p{L}\d_:.#$%&+?<>~/-]*)").unwrap());
+static TAG: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?:^|[\s(,;])(#[\p{L}\d_/-]*[\p{L}_][\p{L}\d_/-]*)").unwrap());
+
+/// Punctuation that ends a sentence, not a key.
+fn key_only(key: &str) -> &str {
+    key.trim_end_matches(['.', ':', ',', ';', '?', '/', '-', '>'])
+}
+
+/// The state while walking a paragraph's nodes.
+#[derive(Clone, Default)]
+struct Style {
+    formatting: TextFormatting,
+    link: Option<String>,
+    /// Inside `<sub>` or `<sup>`.
+    script: Option<html::Script>,
+}
+
+pub struct Inline<'r, 'v> {
+    reader: &'r mut Reader<'v>,
+    pieces: Vec<Piece>,
+    /// A line break in the file that joins lines, waiting for the text after.
+    joins: bool,
+}
+
+impl<'r, 'v> Inline<'r, 'v> {
+    /// The pieces of the inline nodes under `node`.
+    pub fn read<'a>(reader: &'r mut Reader<'v>, node: &'a AstNode<'a>) -> Vec<Piece> {
+        let mut inline = Inline {
+            reader,
+            pieces: Vec::new(),
+            joins: false,
+        };
+        let mut style = Style::default();
+        inline.children(node, &mut style);
+        inline.pieces
+    }
+
+    fn children<'a>(&mut self, node: &'a AstNode<'a>, style: &mut Style) {
+        for child in node.children() {
+            self.node(child, style);
+        }
+    }
+
+    /// The children in `style` changed by `change`.
+    fn within<'a>(&mut self, node: &'a AstNode<'a>, style: &Style, change: impl Fn(&mut Style)) {
+        let mut style = style.clone();
+        change(&mut style);
+        self.children(node, &mut style);
+    }
+
+    fn node<'a>(&mut self, node: &'a AstNode<'a>, style: &mut Style) {
+        let value = node.data.borrow().value.clone();
+        match value {
+            NodeValue::Text(text) => self.text(&text, style),
+            NodeValue::SoftBreak if self.reader.vault.joins_lines => self.joins = true,
+            NodeValue::SoftBreak | NodeValue::LineBreak => self.push("\n", style),
+            NodeValue::Code(code) => {
+                let mut style = style.clone();
+                style.formatting.code = true;
+                self.push(&code.literal, &style);
+            }
+            NodeValue::Emph(_) => self.within(node, style, |s| s.formatting.italic = true),
+            NodeValue::Strong(_) => self.within(node, style, |s| s.formatting.bold = true),
+            NodeValue::Strikethrough(_) => {
+                self.within(node, style, |s| s.formatting.strikethrough = true)
+            }
+            NodeValue::Highlight => self.within(node, style, |s| s.formatting.highlight = true),
+            NodeValue::Underline | NodeValue::Insert => {
+                self.within(node, style, |s| s.formatting.underline = true)
+            }
+            NodeValue::Link(link) => {
+                let target = match link.url.as_str() {
+                    "" => None,
+                    url => Some(self.reader.vault.link(url)),
+                };
+                if node.first_child().is_none() {
+                    // `[](note.md)`: something to see and to press.
+                    let style = Style {
+                        link: target,
+                        ..style.clone()
+                    };
+                    return self.push(&link.url, &style);
+                }
+                self.within(node, style, |s| s.link = target.clone());
+            }
+            NodeValue::WikiLink(link) if link.embed => {
+                let words = text_of(node);
+                let (description, width) = sized(&words);
+                self.picture(link.url.clone(), true, description, width, style);
+            }
+            NodeValue::WikiLink(link) => {
+                let target = self.reader.vault.wikilink(&link.url);
+                self.within(node, style, |s| s.link = Some(target.clone()));
+            }
+            NodeValue::Image(image) => {
+                let words = text_of(node);
+                let (description, width) = sized(&words);
+                self.picture(image.url.clone(), false, description, width, style);
+            }
+            NodeValue::Math(math) if math.display_math => {
+                self.join("$");
+                self.pieces.push(Piece::Math(math.literal.trim().into()));
+            }
+            NodeValue::Math(math) => self.push(&format!("${}$", math.literal), style),
+            NodeValue::FootnoteReference(reference) => {
+                let Some(&note) = self.reader.notes.get(&reference.name) else {
+                    return;
+                };
+                let run = FormattedRun {
+                    text: superscript(note + 1),
+                    meta: RunMeta {
+                        note: Some(note),
+                        ..RunMeta::default()
+                    },
+                    ..FormattedRun::default()
+                };
+                self.pieces.push(Piece::Run(run));
+            }
+            NodeValue::HtmlInline(tag) => self.tag(&tag, style),
+            NodeValue::BlockId(id) => {
+                // The space before it goes too.
+                if let Some(Piece::Run(last)) = self.pieces.last_mut() {
+                    last.text.truncate(last.text.trim_end().len());
+                }
+                self.pieces.push(Piece::Place(id.name.clone()));
+            }
+            NodeValue::CommentInline(_) => {}
+            _ => self.children(node, style),
+        }
+    }
+
+    /// A picture where it can be shown, else a link to what it names.
+    fn picture(
+        &mut self,
+        target: String,
+        wikilink: bool,
+        description: String,
+        width: Option<u32>,
+        style: &Style,
+    ) {
+        if !html::is_web(&target) && super::is_picture(&target) {
+            return self.pieces.push(Piece::Picture {
+                target,
+                wikilink,
+                description,
+                width,
+            });
+        }
+        let link = match wikilink {
+            true => self.reader.vault.wikilink(&target),
+            false => self.reader.vault.link(&target),
+        };
+        let name = match description.is_empty() {
+            true if wikilink => target,
+            true => target.rsplit('/').next().unwrap_or(&target).to_string(),
+            false => description,
+        };
+        // A badge that links somewhere goes there.
+        let style = Style {
+            link: style.link.clone().or(Some(link)),
+            ..style.clone()
+        };
+        self.push(&name, &style);
+    }
+
+    fn tag(&mut self, tag: &str, style: &mut Style) {
+        let Some(tag) = html::Tag::parse(tag) else {
+            return;
+        };
+        let on = !tag.closes;
+        let f = &mut style.formatting;
+        match tag.name.as_str() {
+            "br" => self.push("\n", style),
+            "b" | "strong" => f.bold = on,
+            "i" | "em" | "cite" | "var" => f.italic = on,
+            "u" | "ins" => f.underline = on,
+            "s" | "del" | "strike" => f.strikethrough = on,
+            "mark" => f.highlight = on,
+            "code" | "kbd" | "samp" => f.code = on,
+            "sub" => style.script = on.then_some(html::Script::Sub),
+            "sup" => style.script = on.then_some(html::Script::Super),
+            "a" => {
+                style.link = tag
+                    .get("href")
+                    .filter(|_| on)
+                    .map(|url| self.reader.vault.link(url))
+            }
+            "img" => {
+                if let Some(src) = tag.get("src") {
+                    let description = tag.get("alt").unwrap_or_default().to_string();
+                    let width = tag.get("width").and_then(|w| w.parse().ok());
+                    self.picture(src.to_string(), false, description, width, style);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Text as the file has it: lines joined, citations and tags found.
+    fn text(&mut self, text: &str, style: &Style) {
+        if let Some(script) = style.script {
+            return self.push(&script.of(text), style);
+        }
+        if style.link.is_some() || style.formatting.code {
+            return self.push(text, style);
+        }
+        let mut found: Vec<(usize, usize, Vec<CitedItem>)> = Vec::new();
+        for m in BRACKET.find_iter(text) {
+            let items: Vec<CitedItem> = KEY
+                .captures_iter(m.as_str())
+                .filter_map(|c| c.get(1).or(c.get(2)))
+                .map(|key| cited(key_only(key.as_str())))
+                .collect();
+            if !items.is_empty() {
+                found.push((m.start(), m.end(), items));
+            }
+        }
+        for m in BARE.captures_iter(text).filter_map(|c| c.get(1)) {
+            let key = key_only(m.as_str());
+            let end = m.start() + key.len();
+            let inside = found.iter().any(|f| f.0 < end && m.start() < f.1);
+            if !inside && key.contains(|c: char| c.is_ascii_digit()) {
+                found.push((m.start(), end, vec![cited(&key[1..])]));
+            }
+        }
+        for m in TAG.captures_iter(text).filter_map(|c| c.get(1)) {
+            if !found.iter().any(|f| f.0 < m.end() && m.start() < f.1) {
+                found.push((m.start(), m.end(), Vec::new()));
+            }
+        }
+        found.sort_by_key(|f| f.0);
+
+        let mut at = 0;
+        for (start, end, items) in found {
+            self.push(&text[at..start], style);
+            at = end;
+            let words = &text[start..end];
+            self.join(words);
+            let mut run = FormattedRun {
+                text: words.to_string(),
+                formatting: style.formatting.clone(),
+                ..FormattedRun::default()
+            };
+            if items.is_empty() {
+                run.formatting.tag = true;
+            } else {
+                run.meta.citation = Some(self.reader.citations.len());
+                self.reader.citations.push(Citation {
+                    source: CitationSource::Citekey,
+                    bibliography: false,
+                    text: words.to_string(),
+                    items,
+                });
+            }
+            self.pieces.push(Piece::Run(run));
+        }
+        self.push(&text[at..], style);
+    }
+
+    /// The space a joined line break becomes before `next`. Chinese and
+    /// Japanese have none between lines.
+    fn join(&mut self, next: &str) {
+        if !std::mem::take(&mut self.joins) {
+            return;
+        }
+        let Some(Piece::Run(last)) = self.pieces.last_mut() else {
+            return;
+        };
+        let wide = |c: Option<char>| c.is_some_and(|c| ('\u{2E80}'..='\u{9FFF}').contains(&c));
+        if !(wide(last.text.chars().last()) && wide(next.chars().next())) {
+            last.text.push(' ');
+        }
+    }
+
+    fn push(&mut self, text: &str, style: &Style) {
+        if text.is_empty() {
+            return;
+        }
+        self.join(text);
+        let run = FormattedRun {
+            text: text.to_string(),
+            formatting: style.formatting.clone(),
+            meta: RunMeta {
+                link: style.link.clone(),
+                ..RunMeta::default()
+            },
+        };
+        match self.pieces.last_mut() {
+            Some(Piece::Run(last))
+                if last.formatting == run.formatting && last.meta == run.meta =>
+            {
+                last.text.push_str(text)
+            }
+            _ => self.pieces.push(Piece::Run(run)),
+        }
+    }
+}
+
+fn cited(key: &str) -> CitedItem {
+    CitedItem {
+        citekey: Some(key.to_string()),
+        ..CitedItem::default()
+    }
+}
+
+/// The plain text under `node`.
+pub fn text_of<'a>(node: &'a AstNode<'a>) -> String {
+    let mut out = String::new();
+    for n in node.descendants().skip(1) {
+        match &n.data.borrow().value {
+            NodeValue::Text(text) => out.push_str(text),
+            NodeValue::Code(code) => out.push_str(&code.literal),
+            NodeValue::Math(math) => out.push_str(&format!("${}$", math.literal)),
+            NodeValue::SoftBreak | NodeValue::LineBreak => out.push(' '),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// A picture's words and its width: `A map|300`, `300`, `300x200`.
+fn sized(words: &str) -> (String, Option<u32>) {
+    let (rest, last) = match words.rsplit_once('|') {
+        Some((rest, last)) => (rest, last),
+        None => ("", words),
+    };
+    let width = last.trim().split('x').next().unwrap_or_default();
+    match width.parse() {
+        Ok(width) => (rest.trim().to_string(), Some(width)),
+        Err(_) => (words.trim().to_string(), None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn widths_after_a_bar() {
+        assert_eq!(sized("A map|300"), ("A map".into(), Some(300)));
+        assert_eq!(sized("300x200"), ("".into(), Some(300)));
+        assert_eq!(sized("Figure 3"), ("Figure 3".into(), None));
+        assert_eq!(sized("a|b"), ("a|b".into(), None));
+    }
+}
