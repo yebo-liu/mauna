@@ -198,6 +198,9 @@ pub struct DocLayout {
     pub changes: Vec<Revision>,
     /// The target of each link anchor.
     pub links: Vec<String>,
+    /// First line of each Word page, page 1 at line 0; empty when the
+    /// document records no pages.
+    pub page_starts: Vec<usize>,
 }
 
 impl DocLayout {
@@ -312,6 +315,16 @@ impl DocLayout {
     }
 
     /// The last heading at or above `line`.
+    /// The page `line` is on and the number of pages, both from 1; None when
+    /// the document records no pages.
+    pub fn page_of(&self, line: usize) -> Option<(usize, usize)> {
+        if self.page_starts.is_empty() {
+            return None;
+        }
+        let page = self.page_starts.partition_point(|&s| s <= line).max(1);
+        Some((page, self.page_starts.len()))
+    }
+
     pub fn heading_at(&self, line: usize) -> Option<&HeadingRef> {
         let i = self.headings.partition_point(|h| h.line <= line);
         i.checked_sub(1).map(|i| &self.headings[i])
@@ -822,5 +835,31 @@ mod tests {
         assert_eq!(comments[0].start.ch, 0);
         // Ends on the last char, as every anchor does.
         assert_eq!(comments[0].end.ch, "3 Results".chars().count() - 1);
+    }
+
+    #[test]
+    fn pages_start_where_word_broke_them() {
+        use crate::document::{DocumentElement, FormattedRun, RunMeta};
+        let broken = DocumentElement::Paragraph {
+            runs: vec![
+                FormattedRun {
+                    meta: RunMeta {
+                        page_break: true,
+                        ..RunMeta::default()
+                    },
+                    ..run("")
+                },
+                run("second page"),
+            ],
+        };
+        let d = doc(vec![para("first page"), broken, para("more")]);
+        let l = DocLayout::build(&d, 40, &opts());
+        let second = l.element_first_line[1];
+        assert_eq!(l.page_starts, vec![0, second]);
+        assert_eq!(l.page_of(0), Some((1, 2)));
+        assert_eq!(l.page_of(second), Some((2, 2)));
+        assert_eq!(l.page_of(second + 2), Some((2, 2)));
+        let plain = DocLayout::build(&doc(vec![para("a")]), 40, &opts());
+        assert_eq!(plain.page_of(0), None);
     }
 }

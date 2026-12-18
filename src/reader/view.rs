@@ -167,18 +167,33 @@ impl ReaderState {
         self.selection = Some(Selection { target, at });
     }
 
-    /// `h` / `l`: one page back or forward. A page is one screen less two
-    /// lines.
+    /// `h` / `l`: one page back or forward: Word's pages when the document
+    /// records them, else one screen less two lines.
     fn page(&mut self, l: &DocLayout, forward: bool, count: Option<usize>) -> Outcome {
         let n = count.unwrap_or(1).max(1);
         let h = self.height as usize;
         let full = l.lines.len().saturating_sub(h);
         let from_top = self.top;
-        let step = h.saturating_sub(2).max(1) * n;
-        self.top = if forward {
-            (self.top + step).min(full)
+        let starts = &l.page_starts;
+        self.top = if !starts.is_empty() {
+            // The page the top line is on; back from inside a page goes to
+            // its start first.
+            let here = starts.partition_point(|&s| s <= self.top).max(1) - 1;
+            let target = if forward {
+                (here + n).min(starts.len())
+            } else if self.top > starts[here] {
+                here.saturating_sub(n - 1)
+            } else {
+                here.saturating_sub(n)
+            };
+            starts.get(target).copied().unwrap_or(full).min(full)
         } else {
-            self.top.saturating_sub(step)
+            let step = h.saturating_sub(2).max(1) * n;
+            if forward {
+                (self.top + step).min(full)
+            } else {
+                self.top.saturating_sub(step)
+            }
         };
         self.park(l);
         if self.top != from_top {

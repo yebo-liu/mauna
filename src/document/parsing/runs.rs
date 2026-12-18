@@ -320,6 +320,19 @@ impl<'a> RunWalker<'a> {
                 Segment::Marker(Marker::Endnote(id)) => {
                     pieces.push(self.note_reference(NoteKind::Endnote, id, formatting, ctx));
                 }
+                Segment::Marker(Marker::Page) => {
+                    if !ctx.is_deleted() {
+                        let meta = RunMeta {
+                            page_break: true,
+                            ..self.meta(ctx)
+                        };
+                        pieces.push(FormattedRun {
+                            text: String::new(),
+                            formatting: formatting.clone(),
+                            meta,
+                        });
+                    }
+                }
                 Segment::Marker(Marker::Math(n)) => {
                     let Some(math) = self.prepared.math.get(n) else {
                         continue;
@@ -349,6 +362,7 @@ impl<'a> RunWalker<'a> {
             link: ctx.link.clone().or_else(|| self.fields.link()),
             citation: self.fields.citation(),
             note: None,
+            page_break: false,
         }
     }
 

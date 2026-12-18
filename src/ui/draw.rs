@@ -235,7 +235,7 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
 
     let c = app.reader.cursor;
     let typing = app.reader.mode == Mode::Prompt || app.cmdline.is_some() || app.picker.is_some();
-    let hidden = app.vim && app.reader.mode == Mode::Normal;
+    let hidden = app.vim && matches!(app.reader.mode, Mode::Normal | Mode::Label);
     if app.anim.is_none() && !app.show_help && !typing && !hidden && c.line >= top {
         let row = c.line - top;
         if row < text.height as usize && c.col < text.width {
@@ -308,7 +308,10 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
     let right = if app.vim && app.reader.mode == Mode::Normal {
         let top = app.display_top();
         let shown = (top + app.text_area.height as usize).min(total);
-        format!("{}  {}% ", app.pending, shown * 100 / total)
+        match l.page_of(top) {
+            Some((page, pages)) => format!("{}  p. {page}/{pages} ", app.pending),
+            None => format!("{}  {}% ", app.pending, shown * 100 / total),
+        }
     } else {
         format!(
             "{}  {}/{}  {}% ",
@@ -392,87 +395,74 @@ fn draw_message(f: &mut Frame, area: Rect, app: &mut App) {
 
 const VIM_HELP: &[(&str, &str)] = &[
     (
-        "Move",
-        "h j k l   w b e ge   W B E gE   0 ^ $   f F t T ; ,",
+        "Read",
+        "j k scroll   h l page   Ctrl-d Ctrl-u half   gg G   { } paragraph",
     ),
-    ("", "( ) sentence   { } paragraph   [[ ]] heading"),
     (
         "",
-        "]f [f figure   ]t [t table   ]e [e equation   ]u [u link",
+        "]s [s heading   ]f [f figure   ]t [t table   ]a [a comment",
     ),
-    ("", "gg G   42G   50%   H M L"),
-    ("Scroll", "Ctrl-e Ctrl-y line   d u Ctrl-d Ctrl-u half page"),
-    ("", "Ctrl-f Ctrl-b PgDn PgUp page   zz zt zb"),
+    (
+        "",
+        "]r [r citation   ]n [n note   ]c [c change   ]e [e equation   ]u [u link",
+    ),
+    (
+        "Selected",
+        "Enter open   y copy (yy comment text)   gd entry   gz Zotero   gx link",
+    ),
+    (
+        "",
+        "f label every link, citation, comment, figure   Esc clear",
+    ),
     (
         "Search",
         "/ search   n N next/previous   * # word   Esc clears",
     ),
     (
         "Marks",
-        "ma set   'a line   `a exact   '' back   Ctrl-o Ctrl-i",
+        "ma set   `a go   dma delete   dM all   Ctrl-o Ctrl-i back/forward",
     ),
     (
-        "Select",
-        "v V   o other end   y yank   yy   yiw yap yis   y{motion}",
+        "Cursor",
+        "c cursor: h j k l w b e 0 $ f t, v select, y copy, Esc back",
     ),
-    (
-        "Jump",
-        "s + chars then a label   S label a block   Enter nearest",
-    ),
-    ("Fold", "zc zo za close/open/toggle   zC zO zA all levels"),
     (
         "",
-        "zM zR close/open all   zm zr one level   zj zk next/prev",
+        "C V jump by label to cursor / selection   giw gi( gi\" in a selection",
+    ),
+    (
+        "Fold",
+        "zc zo za close/open/toggle   zM zR all   zm zr one level   zt zz zb",
     ),
     (
         "Command",
-        ":42  :set nu rnu tw=80  :w notes.md  :marks  :noh  :q",
+        ":42  :set nu  :set tw=80  :w notes.md  :marks  :noh  :q",
     ),
     (
-        "Review",
-        "Space r r markup/final/original   R or Space x x sidebar",
-    ),
-    (
-        "",
-        "]c [c or ]h [h change   ]a [a comment   ]r [r citation   ]n [n note",
+        "Space",
+        "/ keys   e outline   m marks   o open in Word   p settings   q quit",
     ),
     (
         "",
-        "K details under the cursor   gx open link or DOI   Ctrl-w w focus",
-    ),
-    (
-        "Citations",
-        "gd reference-list entry or note   gr where it is cited   gz Zotero",
+        "f h headings  f g captions  f c citations  f a comments  f / grep  f r again",
     ),
     (
         "",
-        "In a citation's K: j/k choose, Enter open, z Zotero, d entry, y copy",
-    ),
-    (
-        "Leader",
-        "Space, then:   Space headings   / grep   : command   q q quit",
+        "r r markup/final/original  r n sidebar  r t theme  y y citekey",
     ),
     (
         "",
-        "e outline   s lists   x review list   r review   z Zotero   f file",
-    ),
-    (
-        "",
-        "c contents   u toggles   y yank   w windows (a panel lists keys)",
-    ),
-    (
-        "",
-        "As in LazyVim: e  x x  c s  s s  s w  s R  u w  u z  w d  f o",
+        "z Zotero & citations   u toggles   w windows (a panel lists keys)",
     ),
     (
         "Lists",
-        "type to filter   Ctrl-j Ctrl-k move   Enter go   Esc then j k, Esc back",
+        "type to filter  Ctrl-j/k move  Enter go  Esc: j k, a letter picks, / type",
     ),
     (
         "Other",
-        "o outline   ? or F1 help   q quit   mouse: click, drag, wheel",
+        "R sidebar   o outline   ? help   q quit   mouse: click, drag, wheel",
     ),
-    ("", "Counts work before most keys: 5j  3}  2n"),
+    ("", "Counts work before most keys: 5j  3l  2]a"),
 ];
 
 fn draw_help(f: &mut Frame, app: &mut App) {

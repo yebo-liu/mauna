@@ -214,7 +214,59 @@ impl App {
     /// `Space y y`: the citekey of the selected (else first visible)
     /// citation's work, from Better BibTeX.
     fn copy_citekey(&mut self) {
-        self.message = Some("Citekeys: not yet".into());
+        use crate::layout::AnchorKind;
+        let l = &self.layout;
+        let doc = &self.document;
+        let cites = |a: &&crate::layout::Anchor| {
+            a.kind == AnchorKind::Citation
+                && doc.citations.get(a.id).is_some_and(|c| !c.bibliography)
+        };
+        let selected = self
+            .reader
+            .selected(l)
+            .and_then(|(_, anchors)| anchors.iter().find(cites).copied());
+        let top = self.reader.top;
+        let bottom = top + self.text_area.height as usize;
+        let visible = || {
+            l.anchors
+                .iter()
+                .filter(cites)
+                .find(|a| (top..bottom).contains(&l.screen_pos(a.start).line))
+                .copied()
+        };
+        let Some(a) = selected.or_else(visible) else {
+            self.message = Some("No citation selected or on screen".into());
+            return;
+        };
+        let items = doc.citations[a.id].items.clone();
+        let mut keys = Vec::new();
+        for item in &items {
+            match crate::zotero::item_key(item) {
+                Ok(Some(k)) => keys.push(k),
+                Ok(None) => {}
+                Err(e) => return self.error(e),
+            }
+        }
+        if keys.is_empty() {
+            self.message = Some("Not in your Zotero library".into());
+            return;
+        }
+        match crate::zotero::citekeys(&keys) {
+            Ok(found) if found.is_empty() => {
+                self.message = Some("Better BibTeX has no citekey for this work".into())
+            }
+            Ok(found) => {
+                // Several works: one list, as \cite{a,b} takes them.
+                let text = found.join(",");
+                let missing = items.len() - found.len();
+                self.message = Some(match self.copy(&text) {
+                    Ok(()) if missing > 0 => format!("Copied {text} ({missing} not in Zotero)"),
+                    Ok(()) => format!("Copied {text}"),
+                    Err(e) => e,
+                });
+            }
+            Err(e) => self.error(e),
+        }
     }
 
     /// The leader menu's `u` group: switch a setting and say how it is now.

@@ -176,7 +176,8 @@ fn clean_list_item_runs(runs: Vec<FormattedRun>) -> Vec<FormattedRun> {
     let mut chars_to_remove = prefix_to_remove.chars().count();
 
     for run in runs {
-        if chars_to_remove == 0 || run.is_deleted() {
+        // A page-break mark has no text; it stays with the item.
+        if chars_to_remove == 0 || run.is_deleted() || run.meta.page_break {
             // No more prefix to remove (or a deleted run, which is not part
             // of the text the prefix was found in): keep this run as-is
             result_runs.push(run);
@@ -420,6 +421,7 @@ mod tests {
                 text: "A Heading".to_string(),
                 number: None,
                 comments: Vec::new(),
+                page_break: false,
             },
         ];
         let result = group_list_items(elements);

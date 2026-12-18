@@ -13,6 +13,7 @@
 //! | `<w:endnoteReference w:id="N"/>` | `<w:t>⟨EN⟩</w:t>` |
 //! | `w:delInstrText` | `w:instrText` |
 //! | `w:moveFrom` / `w:moveTo` | `w:del` / `w:ins` |
+//! | `<w:lastRenderedPageBreak/>`, `<w:br w:type="page"/>` | `<w:t>⟨P0⟩</w:t>` (after the break) |
 //! | `<m:oMath>` (or each one in an `<m:oMathPara>`) | `<w:r><w:t>⟨Qn⟩</w:t></w:r>`, in a `w:del` or `w:ins` when all its text is deleted or inserted |
 //!
 //! `⟨` is [`MARK_OPEN`] and `⟩` is [`MARK_CLOSE`].
@@ -46,6 +47,8 @@ pub enum Marker {
     Endnote(i64),
     /// Index into [`Prepared::math`]: an equation.
     Math(usize),
+    /// A Word page starts here: `w:lastRenderedPageBreak` or a page break.
+    Page,
 }
 
 /// An equation cut out of document.xml.
@@ -297,6 +300,27 @@ fn rewrite_at(
     match name {
         "w:fldChar" => rewrite_field_begin(xml, start, field_data),
         "m:oMathPara" | "m:oMath" => rewrite_math(xml, start, name, math),
+        "w:lastRenderedPageBreak" => {
+            let open_end = tag_end(xml, start)?;
+            let tag = &xml[start..open_end];
+            let end = if tag.ends_with("/>") {
+                open_end
+            } else {
+                open_end + xml[open_end..].find("</w:lastRenderedPageBreak>")? + 26
+            };
+            Some((end, format!("<w:t>{}</w:t>", marker_text(Marker::Page))))
+        }
+        "w:br" => {
+            let open_end = tag_end(xml, start)?;
+            let tag = &xml[start..open_end];
+            if attr(tag, "w:type") != Some("page") || !tag.ends_with("/>") {
+                return None;
+            }
+            Some((
+                open_end,
+                format!("{tag}<w:t>{}</w:t>", marker_text(Marker::Page)),
+            ))
+        }
         "w:footnoteReference" | "w:endnoteReference" => {
             let open_end = tag_end(xml, start)?;
             let tag = &xml[start..open_end];
@@ -710,6 +734,7 @@ fn parse_marker(s: &str) -> Option<(Marker, usize)> {
         'F' => Marker::Footnote(number.parse().ok()?),
         'E' => Marker::Endnote(number.parse().ok()?),
         'Q' if digits.len() == number.len() => Marker::Math(number.parse().ok()?),
+        'P' => Marker::Page,
         _ => return None,
     };
     Some((marker, close + MARK_CLOSE.len_utf8()))
@@ -722,6 +747,7 @@ pub fn marker_text(m: Marker) -> String {
         Marker::Footnote(n) => ('F', n),
         Marker::Endnote(n) => ('E', n),
         Marker::Math(n) => ('Q', n as i64),
+        Marker::Page => ('P', 0),
     };
     format!("{MARK_OPEN}{c}{n}{MARK_CLOSE}")
 }
@@ -1023,6 +1049,19 @@ mod tests {
     }
 
     #[test]
+    fn page_breaks_become_markers() {
+        let p = marker_text(Marker::Page);
+        let xml = r#"<w:p><w:r><w:lastRenderedPageBreak/><w:t>a</w:t></w:r><w:r><w:br w:type="page"/></w:r><w:r><w:br/></w:r></w:p>"#;
+        let out = rewrite_document_xml(xml, &mut Vec::new()).unwrap();
+        assert_eq!(
+            out,
+            format!(
+                r#"<w:p><w:r><w:t>{p}</w:t><w:t>a</w:t></w:r><w:r><w:br w:type="page"/><w:t>{p}</w:t></w:r><w:r><w:br/></w:r></w:p>"#
+            )
+        );
+    }
+
+    #[test]
     fn markers_round_trip() {
         for m in [
             Marker::FieldData(0),
@@ -1032,6 +1071,7 @@ mod tests {
             Marker::Endnote(42),
             Marker::Math(0),
             Marker::Math(17),
+            Marker::Page,
         ] {
             assert_eq!(split_markers(&marker_text(m)), vec![Segment::Marker(m)]);
         }

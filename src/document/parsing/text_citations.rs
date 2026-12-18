@@ -573,6 +573,7 @@ mod tests {
             text: text.into(),
             number: None,
             comments: Vec::new(),
+            page_break: false,
         }
     }
 

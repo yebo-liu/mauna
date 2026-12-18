@@ -140,6 +140,17 @@ fn matched(label: &str, words: &[Vec<char>]) -> Vec<bool> {
     hit
 }
 
+/// Letters that pick a row in list mode, top row first: none of the keys
+/// list mode uses (`j k g G q i a /`).
+const LIST_LABELS: &str = "sdfhlwertyuopzxcvbnm";
+
+/// The row (index into the shown items) a label letter picks, with `first`
+/// the first row on screen and `rows` the rows shown.
+fn row_for_label(first: usize, rows: usize, c: char) -> Option<usize> {
+    let i = LIST_LABELS.chars().position(|l| l == c)?;
+    (i < rows).then_some(first + i)
+}
+
 /// `Ctrl-w`: drop the last word and the space after it.
 fn delete_word(s: &mut String) {
     let kept = s.trim_end().len();
@@ -579,7 +590,14 @@ impl App {
                 'g' => p.pending_g = true,
                 'q' => return self.close_picker(false),
                 'i' | 'a' | 'I' | 'A' | '/' => p.typing = true,
-                _ => return,
+                c => match row_for_label(p.state.offset(), p.rows, c) {
+                    Some(i) if i < p.shown.len() => {
+                        p.selected = i;
+                        p.state.select(Some(i));
+                        return self.close_picker(true);
+                    }
+                    _ => return,
+                },
             },
             _ => return,
         }
@@ -680,7 +698,7 @@ impl App {
         let (mark, hint) = if p.typing {
             ("> ", "")
         } else {
-            ("  ", "   j/k move · Enter go · i type · Esc back")
+            ("  ", "   j/k move · letter or Enter go · / type · Esc back")
         };
         f.render_widget(
             Paragraph::new(Line::from(vec![
@@ -714,7 +732,21 @@ impl App {
         let lines: Vec<ListItem> = p
             .shown
             .iter()
-            .map(|&i| ListItem::new(p.line(i, width, &words)))
+            .enumerate()
+            .map(|(row, &i)| {
+                let mut line = p.line(i, width.saturating_sub(2), &words);
+                if !p.typing {
+                    // Rows on screen get a letter that picks them.
+                    let first = p.state.offset();
+                    let label = (row >= first)
+                        .then(|| LIST_LABELS.chars().nth(row - first))
+                        .flatten()
+                        .map_or("  ".to_string(), |c| format!("{c} "));
+                    line.spans
+                        .insert(0, Span::styled(label, Style::default().fg(Color::Magenta)));
+                }
+                ListItem::new(line)
+            })
             .collect();
         let list = List::new(lines)
             .highlight_style(background.picker_selection())
@@ -755,6 +787,18 @@ mod tests {
         p.query = "map".into();
         p.refilter();
         assert_eq!(shown(&p), vec!["Figure 1. Map", "Table 1. Map data"]);
+    }
+
+    #[test]
+    fn list_labels_skip_navigation_keys_and_pick_rows() {
+        for c in ['j', 'k', 'g', 'G', 'q', 'i', 'a', '/'] {
+            assert!(!LIST_LABELS.contains(c), "{c}");
+        }
+        assert_eq!(row_for_label(0, 10, 's'), Some(0));
+        assert_eq!(row_for_label(5, 10, 'd'), Some(6));
+        // A letter past the rows on screen picks nothing.
+        assert_eq!(row_for_label(0, 2, 'h'), None);
+        assert_eq!(row_for_label(0, 10, 'j'), None);
     }
 
     #[test]

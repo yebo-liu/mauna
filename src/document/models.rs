@@ -165,6 +165,10 @@ pub struct RunMeta {
     /// The reference mark of a note (index into `Document::notes`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<usize>,
+    /// A Word page starts here (where Word last laid the page out, or at a
+    /// page break). Set on an empty run at that spot.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub page_break: bool,
 }
 
 impl RunMeta {
@@ -193,6 +197,9 @@ pub enum DocumentElement {
         /// Comments on the heading (indices into `Document::comments`).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         comments: Vec<usize>,
+        /// A Word page starts in this heading.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        page_break: bool,
     },
     Paragraph {
         runs: Vec<FormattedRun>,

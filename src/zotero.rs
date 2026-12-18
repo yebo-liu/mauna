@@ -183,8 +183,74 @@ fn encode(s: &str) -> String {
     out
 }
 
+/// The library key of `item` as Better BibTeX names it: `KEY` in the user's
+/// library, `GROUP:KEY` in a group. `Ok(None)` when the library has no such
+/// work.
+pub fn item_key(item: &CitedItem) -> Result<Option<String>, String> {
+    Ok(find(item)?.and_then(|url| key_from_select_url(&url)))
+}
+
+/// `zotero://select/library/items/KEY` → `KEY`;
+/// `zotero://select/groups/7/items/KEY` → `7:KEY`.
+fn key_from_select_url(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("zotero://select/")?;
+    let parts: Vec<&str> = rest.split('/').collect();
+    let key = parts.last().filter(|k| !k.is_empty())?;
+    match *parts.first()? {
+        "groups" => Some(format!("{}:{key}", parts.get(1)?)),
+        _ => Some(key.to_string()),
+    }
+}
+
+/// The Better BibTeX JSON-RPC request for the citekeys of `keys`.
+fn citekey_request(keys: &[String]) -> String {
+    serde_json::json!({
+        "jsonrpc": "2.0",
+        "method": "item.citationkey",
+        "params": [keys],
+        "id": 1,
+    })
+    .to_string()
+}
+
+/// The citekeys in a Better BibTeX answer, in the order of `keys` (missing
+/// ones left out).
+fn citekeys_from(body: &str, keys: &[String]) -> Result<Vec<String>, String> {
+    let v: Value = serde_json::from_str(body).map_err(|_| "Better BibTeX sent an odd answer")?;
+    if let Some(e) = v.get("error") {
+        let message = e.get("message").and_then(Value::as_str).unwrap_or("error");
+        return Err(format!("Better BibTeX: {message}"));
+    }
+    let result = v.get("result").ok_or("Better BibTeX sent an odd answer")?;
+    Ok(keys
+        .iter()
+        .filter_map(|k| result.get(k).and_then(Value::as_str))
+        .filter(|k| !k.is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
+/// The Better BibTeX citekeys of library items (`KEY` or `GROUP:KEY`).
+pub fn citekeys(keys: &[String]) -> Result<Vec<String>, String> {
+    let (status, body) = request(
+        "POST",
+        "/better-bibtex/json-rpc",
+        Some(&citekey_request(keys)),
+    )?;
+    match status {
+        200 => citekeys_from(&body, keys),
+        404 => Err("Better BibTeX is not installed in Zotero".into()),
+        s => Err(format!("Better BibTeX answered {s}")),
+    }
+}
+
 /// `GET path` from the local Zotero: (status, body).
 fn get(path: &str) -> Result<(u16, String), String> {
+    request("GET", path, None)
+}
+
+/// `method path` to the local Zotero, with a JSON body: (status, body).
+fn request(method: &str, path: &str, body: Option<&str>) -> Result<(u16, String), String> {
     let not_running =
         || "Zotero is not answering (is it running, with its local API on?)".to_string();
     let addr: SocketAddr = ADDRESS.parse().map_err(|_| not_running())?;
@@ -193,9 +259,15 @@ fn get(path: &str) -> Result<(u16, String), String> {
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .map_err(|e| e.to_string())?;
-    let request = format!(
-        "GET {path} HTTP/1.0\r\nHost: {ADDRESS}\r\nZotero-Allowed-Request: 1\r\nAccept: application/json\r\n\r\n"
-    );
+    let request = match body {
+        Some(body) => format!(
+            "{method} {path} HTTP/1.0\r\nHost: {ADDRESS}\r\nZotero-Allowed-Request: 1\r\nAccept: application/json\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ),
+        None => format!(
+            "{method} {path} HTTP/1.0\r\nHost: {ADDRESS}\r\nZotero-Allowed-Request: 1\r\nAccept: application/json\r\n\r\n"
+        ),
+    };
     stream
         .write_all(request.as_bytes())
         .map_err(|_| not_running())?;
@@ -242,6 +314,39 @@ fn dechunk(mut body: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn citekeys_are_asked_of_better_bibtex() {
+        let keys = vec!["P7CVRBSI".to_string(), "7:AB12CD34".to_string()];
+        let v: Value = serde_json::from_str(&citekey_request(&keys)).unwrap();
+        assert_eq!(v["method"], "item.citationkey");
+        assert_eq!(v["params"][0][1], "7:AB12CD34");
+        // As answered on 2026-12-17.
+        let answer = r#"{"jsonrpc":"2.0","result":{"P7CVRBSI":"Sanderson_LonglivedThermalDynamo2027"},"id":1}"#;
+        assert_eq!(
+            citekeys_from(answer, &keys).unwrap(),
+            vec!["Sanderson_LonglivedThermalDynamo2027"]
+        );
+        let error =
+            r#"{"jsonrpc":"2.0","error":{"code":-32601,"message":"no such method"},"id":1}"#;
+        assert_eq!(
+            citekeys_from(error, &keys).unwrap_err(),
+            "Better BibTeX: no such method"
+        );
+    }
+
+    #[test]
+    fn select_urls_give_library_keys() {
+        assert_eq!(
+            key_from_select_url("zotero://select/library/items/P7CVRBSI").as_deref(),
+            Some("P7CVRBSI")
+        );
+        assert_eq!(
+            key_from_select_url("zotero://select/groups/7/items/AB12CD34").as_deref(),
+            Some("7:AB12CD34")
+        );
+        assert_eq!(key_from_select_url("https://example.org"), None);
+    }
 
     #[test]
     fn uris_become_select_urls() {

@@ -18,6 +18,7 @@ pub(super) fn build(doc: &Document, width: u16, opts: &LayoutOptions) -> DocLayo
         color: opts.color,
         opts,
         open: HashMap::new(),
+        page_lines: Vec::new(),
         out: DocLayout {
             width,
             sections: sections(doc),
@@ -26,6 +27,7 @@ pub(super) fn build(doc: &Document, width: u16, opts: &LayoutOptions) -> DocLayo
     };
     let mut next_section = 0;
     let mut fold: Option<Hidden> = None;
+
     for (index, element) in doc.elements.iter().enumerate() {
         if let Some(f) = fold.take_if(|f| index >= f.end) {
             b.hide(f);
@@ -62,6 +64,14 @@ pub(super) fn build(doc: &Document, width: u16, opts: &LayoutOptions) -> DocLayo
     let last = out.lines.len().saturating_sub(1);
     for line in &mut out.element_first_line {
         *line = (*line).min(last);
+    }
+    if !b.page_lines.is_empty() {
+        let mut starts: Vec<usize> = std::iter::once(0)
+            .chain(b.page_lines.iter().map(|&l| l.min(last)))
+            .collect();
+        starts.sort_unstable();
+        starts.dedup();
+        b.out.page_starts = starts;
     }
     b.out
 }
@@ -109,6 +119,8 @@ struct Builder<'a> {
     out: DocLayout,
     /// The anchor of each comment and citation seen so far, to extend it.
     open: HashMap<(AnchorKind, usize), usize>,
+    /// Lines where a Word page starts (page 1 aside).
+    page_lines: Vec<usize>,
 }
 
 impl Builder<'_> {
@@ -118,6 +130,13 @@ impl Builder<'_> {
     fn hide(&mut self, f: Hidden) {
         let removed = self.out.lines.len() - f.lines;
         self.out.lines.truncate(f.lines);
+        // A page that starts inside the closed section starts at its heading.
+        let heading_line = self.out.blocks[f.heading].lines.start;
+        for line in &mut self.page_lines {
+            if *line >= f.lines {
+                *line = heading_line;
+            }
+        }
         self.out.headings.truncate(f.headings);
         self.out.figures.truncate(f.figures);
         let heading = self.out.blocks[f.heading].lines.clone();
@@ -195,7 +214,13 @@ impl Builder<'_> {
                 text,
                 number,
                 comments,
-            } => self.heading(index, *level, text, number.as_deref(), comments),
+                page_break,
+            } => {
+                if *page_break {
+                    self.page_lines.push(self.out.lines.len());
+                }
+                self.heading(index, *level, text, number.as_deref(), comments)
+            }
             DocumentElement::Paragraph { runs } => self.paragraph(index, runs),
             DocumentElement::List { items, ordered } => self.list(index, items, *ordered),
             DocumentElement::Table { table } => self.table(index, table),
@@ -394,7 +419,15 @@ impl Builder<'_> {
         }
     }
 
+    /// Note that a Word page starts at the next line, when `runs` say so.
+    fn page_mark(&mut self, runs: &[FormattedRun]) {
+        if runs.iter().any(|r| r.meta.page_break) {
+            self.page_lines.push(self.out.lines.len());
+        }
+    }
+
     fn paragraph(&mut self, index: usize, runs: &[FormattedRun]) {
+        self.page_mark(runs);
         let text: String = runs.iter().map(|r| r.text.as_str()).collect();
         let block = self.begin_block(index, BlockKind::Paragraph, text, true);
         if runs.is_empty() {
@@ -413,6 +446,7 @@ impl Builder<'_> {
         let bullet_style = self.style(Color::Cyan);
         let mut shown = 0;
         for item in items {
+            self.page_mark(&item.runs);
             let text: String = item.runs.iter().map(|r| r.text.as_str()).collect();
             let block = self.begin_block(index, BlockKind::ListItem, text, true);
             if item.runs.is_empty() {

@@ -1350,3 +1350,71 @@ fn inside_brackets_and_quotes() {
     assert_eq!(pick(&mut r, 6, TextObject::Bracket), "c");
     assert_eq!(pick(&mut r, 17, TextObject::Quote), "q");
 }
+
+#[test]
+fn h_and_l_follow_word_pages() {
+    use crate::document::{DocumentElement, FormattedRun, RunMeta};
+    let page = |text: &str| DocumentElement::Paragraph {
+        runs: vec![
+            FormattedRun {
+                meta: RunMeta {
+                    page_break: true,
+                    ..RunMeta::default()
+                },
+                ..run("")
+            },
+            run(text),
+        ],
+    };
+    let mut elements: Vec<DocumentElement> = (0..10).map(|i| para(&format!("p{i}"))).collect();
+    elements.push(page("page 2"));
+    elements.extend((0..10).map(|i| para(&format!("q{i}"))));
+    elements.push(page("page 3"));
+    elements.extend((0..20).map(|i| para(&format!("r{i}"))));
+    let (l, mut r) = reading(doc(elements), 40, 10);
+    let starts = l.page_starts.clone();
+    assert_eq!(starts.len(), 3);
+    r.apply(
+        &l,
+        Command::Page {
+            forward: true,
+            count: None,
+        },
+    );
+    assert_eq!(r.top, starts[1]);
+    r.apply(
+        &l,
+        Command::Page {
+            forward: true,
+            count: None,
+        },
+    );
+    assert_eq!(r.top, starts[2]);
+    // Back from inside a page: its start first, then the page before.
+    r.apply(&l, sc(Scroll::LineDown, Some(3)));
+    r.apply(
+        &l,
+        Command::Page {
+            forward: false,
+            count: None,
+        },
+    );
+    assert_eq!(r.top, starts[2]);
+    r.apply(
+        &l,
+        Command::Page {
+            forward: false,
+            count: None,
+        },
+    );
+    assert_eq!(r.top, starts[1]);
+    // Past the last page: the end.
+    r.apply(
+        &l,
+        Command::Page {
+            forward: true,
+            count: Some(5),
+        },
+    );
+    assert_eq!(r.top, l.lines.len() - 10);
+}

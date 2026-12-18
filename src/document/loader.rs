@@ -45,6 +45,9 @@ struct ParsingState<'a> {
     /// Reads every paragraph's runs, following fields, comment ranges and
     /// notes across paragraphs.
     walker: RunWalker<'a>,
+    /// A page started in a paragraph with no text (a picture): the next
+    /// paragraph with text carries it.
+    page_break_pending: bool,
 }
 
 /// Main document loading function that orchestrates the entire parsing process
@@ -100,6 +103,7 @@ fn load_docx(file_path: &Path, image_options: ImageOptions) -> Result<Document> 
         heading_styles,
         image_extractor: build_image_extractor(&image_options, file_path)?,
         walker: RunWalker::new(&prepared, &docx.hyperlinks, comment_index),
+        page_break_pending: false,
     };
 
     // Enhanced content extraction with style information
@@ -266,16 +270,32 @@ fn process_paragraph(para: &docx_rs::Paragraph, state: &mut ParsingState) {
     // Text box shapes (DrawingData::TextBox) are collected separately so they
     // are always emitted as plain paragraphs regardless of the parent style.
     let WalkedParagraph {
-        runs: formatted_runs,
+        runs: mut formatted_runs,
         text_boxes: textbox_groups,
         display_math,
     } = state.walker.paragraph(para);
+    let page_break = formatted_runs.iter().any(|r| r.meta.page_break);
 
     // The final text (tracked deletions left out) drives word count, heading
     // detection and the element's kind
     let total_text = FormattedRun::final_text(&formatted_runs);
+    let has_text = !total_text.trim().is_empty();
+    if has_text && std::mem::take(&mut state.page_break_pending) && !page_break {
+        formatted_runs.insert(
+            0,
+            FormattedRun {
+                meta: crate::document::RunMeta {
+                    page_break: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        );
+    } else if !has_text && page_break {
+        state.page_break_pending = true;
+    }
 
-    if !total_text.trim().is_empty() {
+    if has_text {
         state.word_count += total_text.split_whitespace().count();
 
         // Check for heading with potential numbering
@@ -414,10 +434,11 @@ fn push_paragraph_element(
         push_word_list_item(formatted_runs, list_info, numbering_resolver, elements);
     } else if let Some(heading_info) = heading_info {
         let comments = heading_comments(&formatted_runs);
+        let page_break = formatted_runs.iter().any(|r| r.meta.page_break);
         push_numbered_heading(
             total_text,
             heading_info,
-            comments,
+            (comments, page_break),
             heading_tracker,
             elements,
         );
@@ -481,7 +502,7 @@ fn push_word_list_item(
 fn push_numbered_heading(
     total_text: &str,
     heading_info: HeadingInfo,
-    comments: Vec<usize>,
+    (comments, page_break): (Vec<usize>, bool),
     heading_tracker: &mut HeadingNumberTracker,
     elements: &mut Vec<DocumentElement>,
 ) {
@@ -506,6 +527,7 @@ fn push_numbered_heading(
         text: heading_text,
         number,
         comments,
+        page_break,
     });
 }
 
@@ -556,6 +578,7 @@ fn push_heading_or_paragraph(
             text: total_text.trim().to_string(),
             number: None,
             comments: heading_comments(&formatted_runs),
+            page_break: formatted_runs.iter().any(|r| r.meta.page_break),
         });
     } else {
         // This is a regular paragraph - consolidate runs and preserve formatting
