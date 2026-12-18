@@ -13,7 +13,7 @@
 //! | `<w:endnoteReference w:id="N"/>` | `<w:t>⟨EN⟩</w:t>` |
 //! | `w:delInstrText` | `w:instrText` |
 //! | `w:moveFrom` / `w:moveTo` | `w:del` / `w:ins` |
-//! | `<w:lastRenderedPageBreak/>`, `<w:br w:type="page"/>` | `<w:t>⟨P0⟩</w:t>` (after the break) |
+//! | `<w:lastRenderedPageBreak/>` (where Word last started a page) | `<w:t>⟨P0⟩</w:t>` |
 //! | `<m:oMath>` (or each one in an `<m:oMathPara>`) | `<w:r><w:t>⟨Qn⟩</w:t></w:r>`, in a `w:del` or `w:ins` when all its text is deleted or inserted |
 //!
 //! `⟨` is [`MARK_OPEN`] and `⟩` is [`MARK_CLOSE`].
@@ -309,17 +309,6 @@ fn rewrite_at(
                 open_end + xml[open_end..].find("</w:lastRenderedPageBreak>")? + 26
             };
             Some((end, format!("<w:t>{}</w:t>", marker_text(Marker::Page))))
-        }
-        "w:br" => {
-            let open_end = tag_end(xml, start)?;
-            let tag = &xml[start..open_end];
-            if attr(tag, "w:type") != Some("page") || !tag.ends_with("/>") {
-                return None;
-            }
-            Some((
-                open_end,
-                format!("{tag}<w:t>{}</w:t>", marker_text(Marker::Page)),
-            ))
         }
         "w:footnoteReference" | "w:endnoteReference" => {
             let open_end = tag_end(xml, start)?;
@@ -1056,7 +1045,7 @@ mod tests {
         assert_eq!(
             out,
             format!(
-                r#"<w:p><w:r><w:t>{p}</w:t><w:t>a</w:t></w:r><w:r><w:br w:type="page"/><w:t>{p}</w:t></w:r><w:r><w:br/></w:r></w:p>"#
+                r#"<w:p><w:r><w:t>{p}</w:t><w:t>a</w:t></w:r><w:r><w:br w:type="page"/></w:r><w:r><w:br/></w:r></w:p>"#
             )
         );
     }

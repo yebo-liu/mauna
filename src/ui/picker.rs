@@ -144,6 +144,18 @@ fn matched(label: &str, words: &[Vec<char>]) -> Vec<bool> {
 /// list mode uses (`j k g G q i a /`).
 const LIST_LABELS: &str = "sdfhlwertyuopzxcvbnm";
 
+/// The first row on screen so that `selected` shows in `rows` rows, moving
+/// from `offset` as little as possible.
+fn scrolled(offset: usize, selected: usize, rows: usize) -> usize {
+    if selected < offset {
+        selected
+    } else if rows > 0 && selected >= offset + rows {
+        selected + 1 - rows
+    } else {
+        offset
+    }
+}
+
 /// The row (index into the shown items) a label letter picks, with `first`
 /// the first row on screen and `rows` the rows shown.
 fn row_for_label(first: usize, rows: usize, c: char) -> Option<usize> {
@@ -729,6 +741,11 @@ impl App {
         }
         let width = (list_area.width as usize).saturating_sub(2);
         let words = words(&p.query);
+        // Scroll the list so the selected row shows before the rows get
+        // their letters (the list widget would otherwise scroll after).
+        let rows = list_area.height as usize;
+        let first = scrolled(p.state.offset(), p.selected, rows);
+        *p.state.offset_mut() = first;
         let lines: Vec<ListItem> = p
             .shown
             .iter()
@@ -737,7 +754,6 @@ impl App {
                 let mut line = p.line(i, width.saturating_sub(2), &words);
                 if !p.typing {
                     // Rows on screen get a letter that picks them.
-                    let first = p.state.offset();
                     let label = (row >= first)
                         .then(|| LIST_LABELS.chars().nth(row - first))
                         .flatten()
@@ -799,6 +815,10 @@ mod tests {
         // A letter past the rows on screen picks nothing.
         assert_eq!(row_for_label(0, 2, 'h'), None);
         assert_eq!(row_for_label(0, 10, 'j'), None);
+        // The list scrolls to the selection before labelling.
+        assert_eq!(scrolled(0, 30, 10), 21);
+        assert_eq!(scrolled(25, 3, 10), 3);
+        assert_eq!(scrolled(5, 8, 10), 5);
     }
 
     #[test]

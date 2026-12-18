@@ -337,6 +337,9 @@ pub struct TableMetadata {
     pub column_widths: Vec<usize>,
     pub column_alignments: Vec<TextAlignment>,
     pub title: Option<String>,
+    /// A Word page starts inside the table.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub page_break: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]

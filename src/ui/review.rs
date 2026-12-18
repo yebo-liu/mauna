@@ -885,6 +885,9 @@ impl App {
             return;
         }
         self.review = mode;
+        // Character positions differ between views: the selection would
+        // point at other text.
+        self.reader.selection = None;
         self.document = derive(&self.source, mode);
         self.relayout_needed = true;
     }

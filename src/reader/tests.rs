@@ -26,6 +26,7 @@ fn layout_of(d: crate::document::Document, width: u16, height: u16) -> (DocLayou
 fn reading(d: crate::document::Document, width: u16, height: u16) -> (DocLayout, ReaderState) {
     let (l, mut r) = layout_of(d, width, height);
     r.mode = Mode::Normal;
+    r.reading = true;
     (l, r)
 }
 
@@ -1417,4 +1418,66 @@ fn h_and_l_follow_word_pages() {
         },
     );
     assert_eq!(r.top, l.lines.len() - 10);
+}
+
+#[test]
+fn other_presets_keep_their_cursor_while_scrolling() {
+    let (l, mut r) = layout_of(
+        doc((0..50).map(|i| para(&format!("p{i}"))).collect()),
+        40,
+        10,
+    );
+    r.mode = Mode::Normal;
+    r.apply(&l, mv(Motion::FileEnd));
+    let line = r.cursor.line;
+    r.apply(&l, sc(Scroll::LineUp, None));
+    // Kept inside the scroll margin, not parked at the top of the screen.
+    assert!(r.cursor.line + 4 >= line, "{} vs {line}", r.cursor.line);
+    assert!(r.cursor.line > r.top + 5);
+}
+
+#[test]
+fn bracket_jumps_start_from_the_top_of_the_screen() {
+    // The comment is on the first line shown, above the parked cursor.
+    let (l, mut r) = reading(commented_doc(40, 10), 40, 10);
+    r.apply(&l, sc(Scroll::LineDown, Some(20)));
+    assert_eq!(r.top, 20);
+    r.apply(&l, comment_jump(true));
+    assert!(r.selection.is_some());
+    assert_eq!(r.cursor.line, 20);
+}
+
+#[test]
+fn flash_from_a_selection_moves_its_end() {
+    let d = doc(vec![para("one two three four")]);
+    let (l, mut r) = layout_of(d, 40, 10);
+    r.apply(&l, Command::Visual(VisualKind::Char));
+    r.apply(&l, Command::Flash { visual: true });
+    r.label_key(&l, ch('f'));
+    r.label_key(&l, ch('o'));
+    let key = r.labels.as_ref().unwrap().labels[0].key;
+    r.label_key(&l, ch(key));
+    let text = yanked(r.apply(&l, yank(YankTarget::Selection)));
+    assert_eq!(text, "one two three f");
+}
+
+#[test]
+fn hints_skip_what_a_fold_hides() {
+    let mut elements = vec![heading(1, "One", None)];
+    if let crate::document::DocumentElement::Paragraph { runs } = &commented_doc(1, 0).elements[0] {
+        elements.push(crate::document::DocumentElement::Paragraph { runs: runs.clone() });
+    }
+    elements.push(heading(1, "Two", None));
+    let mut d = doc(elements);
+    d.comments = commented_doc(1, 0).comments;
+    let folded = DocLayout::build(
+        &d,
+        40,
+        &crate::layout::LayoutOptions {
+            folds: [0].into_iter().collect(),
+            ..opts()
+        },
+    );
+    let (labels, _) = labels::item_labels(&folded, 0, 10);
+    assert!(labels.is_empty());
 }

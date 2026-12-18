@@ -382,6 +382,7 @@ fn create_table_document() -> Document {
             column_count: 2,
             row_count: 1,
             has_headers: true,
+            page_break: false,
         },
     };
 

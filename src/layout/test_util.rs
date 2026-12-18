@@ -97,6 +97,7 @@ pub fn table(rows: &[&[&str]]) -> DocumentElement {
                 column_widths: widths,
                 column_alignments: vec![TextAlignment::Left; cols],
                 title: None,
+                page_break: false,
             },
         },
     }

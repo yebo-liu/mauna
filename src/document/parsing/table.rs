@@ -17,6 +17,7 @@ pub(crate) fn extract_table_data(
 ) -> Option<DocumentElement> {
     let mut header_cells = Vec::new();
     let mut data_rows = Vec::new();
+    let mut page_break = false;
 
     let mut is_first_row = true;
     let mut _raw_headers = Vec::new();
@@ -39,6 +40,7 @@ pub(crate) fn extract_table_data(
                     docx_rs::TableCellContent::Paragraph(para) => {
                         let walked = walker.paragraph(para);
                         let mut runs = walked.runs;
+                        page_break |= runs.iter().any(|r| r.meta.page_break);
                         // A cell has no room for an equation of its own.
                         runs.extend(walked.display_math.into_iter().map(|m| FormattedRun {
                             text: format!(" ${}$", m.latex),
@@ -118,7 +120,8 @@ pub(crate) fn extract_table_data(
 
     // Return table only if it has content
     if !header_cells.is_empty() || !data_rows.is_empty() {
-        let table_data = TableData::new(header_cells, data_rows);
+        let mut table_data = TableData::new(header_cells, data_rows);
+        table_data.metadata.page_break = page_break;
         Some(DocumentElement::Table { table: table_data })
     } else {
         None
@@ -193,6 +196,7 @@ impl TableData {
             column_widths,
             column_alignments,
             title: None,
+            page_break: false,
         };
 
         Self {

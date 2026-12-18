@@ -159,7 +159,10 @@ impl App {
         Self {
             layout: DocLayout::default(),
             layout_key: (0, 0),
-            reader: ReaderState::new(config.display.scrolloff()),
+            reader: ReaderState::reader(
+                config.display.scrolloff(),
+                config.preset() == KeymapPreset::Vim,
+            ),
             parser: VimParser::default(),
             keymap: config.build_keymap(),
             custom: config.custom_bindings(),

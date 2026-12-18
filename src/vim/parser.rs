@@ -173,16 +173,26 @@ impl VimParser {
         }
         self.mode = Some(mode);
         if std::mem::take(&mut self.y_wait) {
-            return match key {
+            match key {
                 Key::Char('y') if mode == KeyMode::Normal => {
-                    self.finish(Command::YankItem { comment: true })
+                    return self.finish(Command::YankItem { comment: true });
                 }
-                Key::Char('y') => self.finish(Command::Yank {
-                    target: YankTarget::Object(TextObject::Paragraph { around: false }),
-                    count: None,
-                }),
-                _ => self.ignore(),
-            };
+                Key::Char('y') => {
+                    return self.finish(Command::Yank {
+                        target: YankTarget::Object(TextObject::Paragraph { around: false }),
+                        count: None,
+                    });
+                }
+                // Another key drops the `y` and means what it means alone.
+                _ => {
+                    self.keys.clear();
+                    match key {
+                        Key::Char(' ') => self.keys.push_str("SPC "),
+                        Key::Char(c) => self.keys.push(c),
+                        _ => {}
+                    }
+                }
+            }
         }
         let action = match self.prefix.take() {
             Some(prefix) => complete(prefix, key, mode),
@@ -1289,11 +1299,21 @@ mod tests {
             last_in(KeyMode::Normal, "yy"),
             cmd(Command::YankItem { comment: true })
         );
-        // Another key drops the `y` and is not run.
+        // Another key drops the `y` and runs as itself, counts included.
         let mut p = VimParser::default();
         p.feed(key('y'), KeyMode::Normal);
-        assert_eq!(p.feed(key('j'), KeyMode::Normal), Feed::Ignored);
+        assert_eq!(
+            p.feed(key('j'), KeyMode::Normal),
+            sc(Scroll::LineDown, None)
+        );
         assert!(!p.flushable());
+        let mut p = VimParser::default();
+        p.feed(key('y'), KeyMode::Normal);
+        p.feed(key('3'), KeyMode::Normal);
+        assert_eq!(
+            p.feed(key('j'), KeyMode::Normal),
+            sc(Scroll::LineDown, Some(3))
+        );
         // Visual: `y` alone copies the selection, `yy` the paragraph.
         let mut p = VimParser::default();
         p.feed(key('y'), KeyMode::Visual);

@@ -66,12 +66,29 @@ pub(super) fn build(doc: &Document, width: u16, opts: &LayoutOptions) -> DocLayo
         *line = (*line).min(last);
     }
     if !b.page_lines.is_empty() {
-        let mut starts: Vec<usize> = std::iter::once(0)
-            .chain(b.page_lines.iter().map(|&l| l.min(last)))
+        // Page n+2 starts at the n-th mark; pages that start on the same line
+        // (inside a closed section) keep the last number.
+        let mut starts: Vec<(usize, usize)> = std::iter::once((0, 1))
+            .chain(
+                b.page_lines
+                    .iter()
+                    .enumerate()
+                    .map(|(n, &l)| (l.min(last), n + 2)),
+            )
             .collect();
         starts.sort_unstable();
-        starts.dedup();
-        b.out.page_starts = starts;
+        let mut lines: Vec<usize> = Vec::new();
+        let mut numbers: Vec<usize> = Vec::new();
+        for (line, page) in starts {
+            if lines.last() == Some(&line) {
+                *numbers.last_mut().expect("same length") = page;
+            } else {
+                lines.push(line);
+                numbers.push(page);
+            }
+        }
+        b.out.page_starts = lines;
+        b.out.page_numbers = numbers;
     }
     b.out
 }
@@ -473,6 +490,9 @@ impl Builder<'_> {
     }
 
     fn table(&mut self, index: usize, table: &TableData) {
+        if table.metadata.page_break {
+            self.page_lines.push(self.out.lines.len());
+        }
         let cols = table
             .metadata
             .column_count

@@ -199,8 +199,11 @@ pub struct DocLayout {
     /// The target of each link anchor.
     pub links: Vec<String>,
     /// First line of each Word page, page 1 at line 0; empty when the
-    /// document records no pages.
+    /// document records no pages. Several pages may start on one line when
+    /// they are inside a closed section.
     pub page_starts: Vec<usize>,
+    /// The page number at each entry of `page_starts`.
+    pub page_numbers: Vec<usize>,
 }
 
 impl DocLayout {
@@ -321,8 +324,9 @@ impl DocLayout {
         if self.page_starts.is_empty() {
             return None;
         }
-        let page = self.page_starts.partition_point(|&s| s <= line).max(1);
-        Some((page, self.page_starts.len()))
+        let i = self.page_starts.partition_point(|&s| s <= line).max(1) - 1;
+        let total = self.page_numbers.last().copied().unwrap_or(1);
+        Some((self.page_numbers.get(i).copied().unwrap_or(1), total))
     }
 
     pub fn heading_at(&self, line: usize) -> Option<&HeadingRef> {
@@ -852,7 +856,7 @@ mod tests {
                 run("second page"),
             ],
         };
-        let d = doc(vec![para("first page"), broken, para("more")]);
+        let d = doc(vec![para("first page"), broken.clone(), para("more")]);
         let l = DocLayout::build(&d, 40, &opts());
         let second = l.element_first_line[1];
         assert_eq!(l.page_starts, vec![0, second]);
@@ -861,5 +865,16 @@ mod tests {
         assert_eq!(l.page_of(second + 2), Some((2, 2)));
         let plain = DocLayout::build(&doc(vec![para("a")]), 40, &opts());
         assert_eq!(plain.page_of(0), None);
+        // Folding a section keeps the page numbers after it.
+        let mut elements = vec![heading(1, "One", None)];
+        elements.extend((0..3).map(|_| broken.clone()));
+        elements.push(heading(1, "Two", None));
+        elements.push(broken.clone());
+        let folds = LayoutOptions {
+            folds: [0].into_iter().collect(),
+            ..opts()
+        };
+        let l = DocLayout::build(&doc(elements), 40, &folds);
+        assert_eq!(l.page_of(l.last_line()), Some((5, 5)));
     }
 }

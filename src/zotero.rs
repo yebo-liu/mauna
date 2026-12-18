@@ -230,18 +230,58 @@ fn citekeys_from(body: &str, keys: &[String]) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// The Better BibTeX citekeys of library items (`KEY` or `GROUP:KEY`).
+/// The citekeys of library items (`KEY`, or `GROUP:KEY` for a group), in
+/// order: Better BibTeX's for the user's library; for a group item, the key
+/// Zotero keeps in the item (`citationKey`, or `Citation Key:` in Extra),
+/// since Better BibTeX names group items by an internal library number.
 pub fn citekeys(keys: &[String]) -> Result<Vec<String>, String> {
-    let (status, body) = request(
-        "POST",
-        "/better-bibtex/json-rpc",
-        Some(&citekey_request(keys)),
-    )?;
-    match status {
-        200 => citekeys_from(&body, keys),
-        404 => Err("Better BibTeX is not installed in Zotero".into()),
-        s => Err(format!("Better BibTeX answered {s}")),
+    let (own, groups): (Vec<String>, Vec<String>) =
+        keys.iter().cloned().partition(|k| !k.contains(':'));
+    let mut found = Vec::new();
+    if !own.is_empty() {
+        let body = citekey_request(&own);
+        let (status, answer) = request("POST", "/better-bibtex/json-rpc", Some(&body))?;
+        match status {
+            200 => found.extend(citekeys_from(&answer, &own)?),
+            404 => return Err("Better BibTeX is not installed in Zotero".into()),
+            s => return Err(format!("Better BibTeX answered {s}")),
+        }
     }
+    for key in groups {
+        let Some((group, item)) = key.split_once(':') else {
+            continue;
+        };
+        let path = format!("/api/groups/{}/items/{}", encode(group), encode(item));
+        let (status, body) = get(&path)?;
+        if status == 200 {
+            found.extend(stored_citekey(&body));
+        }
+    }
+    Ok(found)
+}
+
+/// The citekey an item's JSON keeps: `citationKey`, else a
+/// `Citation Key: …` line in Extra.
+fn stored_citekey(body: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    let data = v.get("data").unwrap_or(&v);
+    let field = data
+        .get("citationKey")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|k| !k.is_empty());
+    let extra = || {
+        data.get("extra")?.as_str()?.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.trim()
+                .eq_ignore_ascii_case("citation key")
+                .then(|| value.trim())
+        })
+    };
+    field
+        .or_else(extra)
+        .filter(|k| !k.is_empty())
+        .map(str::to_string)
 }
 
 /// `GET path` from the local Zotero: (status, body).
@@ -333,6 +373,19 @@ mod tests {
             citekeys_from(error, &keys).unwrap_err(),
             "Better BibTeX: no such method"
         );
+    }
+
+    #[test]
+    fn group_items_keep_their_citekey() {
+        assert_eq!(
+            stored_citekey(r#"{"data":{"citationKey":"smith2020"}}"#).as_deref(),
+            Some("smith2020")
+        );
+        assert_eq!(
+            stored_citekey(r#"{"data":{"extra":"PMID: 1\nCitation Key: jones2019"}}"#).as_deref(),
+            Some("jones2019")
+        );
+        assert_eq!(stored_citekey(r#"{"data":{"title":"x"}}"#), None);
     }
 
     #[test]

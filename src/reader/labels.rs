@@ -104,6 +104,7 @@ pub fn pattern_labels(
 /// the item each label selects.
 pub fn item_labels(l: &DocLayout, top: usize, rows: usize) -> (Vec<Label>, Vec<Selection>) {
     let bottom = (top + rows).min(l.lines.len());
+    let shown = |t: TextPos| l.blocks.get(t.block).is_some_and(|b| !b.hidden);
     let visible = |line: usize| (top..bottom).contains(&line);
     let mut items: Vec<(Pos, Selection)> = Vec::new();
     for a in &l.anchors {
@@ -112,7 +113,7 @@ pub fn item_labels(l: &DocLayout, top: usize, rows: usize) -> (Vec<Label>, Vec<S
         };
         let pos = l.screen_pos(a.start);
         // A change inside a comment is labelled once, as what comes first.
-        if visible(pos.line) && !items.iter().any(|(p, _)| *p == pos) {
+        if shown(a.start) && visible(pos.line) && !items.iter().any(|(p, _)| *p == pos) {
             let target = Target::Review(kind);
             items.push((
                 pos,
@@ -130,7 +131,7 @@ pub fn item_labels(l: &DocLayout, top: usize, rows: usize) -> (Vec<Label>, Vec<S
     ] {
         for t in list {
             let pos = l.screen_pos(t.pos);
-            if visible(pos.line) && !items.iter().any(|(p, _)| *p == pos) {
+            if shown(t.pos) && visible(pos.line) && !items.iter().any(|(p, _)| *p == pos) {
                 let target = Target::Review(kind);
                 items.push((pos, Selection { target, at: t.pos }));
             }

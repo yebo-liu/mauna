@@ -69,6 +69,9 @@ pub struct ReaderState {
     pub mode: Mode,
     /// The item selected in normal mode (`]a`, `]s`, `f`).
     pub selection: Option<Selection>,
+    /// Normal mode reads without a cursor (the `vim` preset). Off for the
+    /// `default` and `less` presets, whose normal mode keeps its cursor.
+    pub reading: bool,
     pub marks: Marks,
     pub jumps: JumpList,
     pub search: SearchState,
@@ -97,6 +100,7 @@ impl ReaderState {
             scrolloff,
             mode: Mode::Normal,
             selection: None,
+            reading: false,
             marks: Marks::default(),
             jumps: JumpList::default(),
             search: SearchState {
@@ -109,6 +113,15 @@ impl ReaderState {
             refold: false,
             target: None,
             last_find: None,
+        }
+    }
+
+    /// A reader for a preset; `reading` for the `vim` preset, whose normal
+    /// mode reads without a cursor.
+    pub fn reader(scrolloff: u16, reading: bool) -> Self {
+        Self {
+            reading,
+            ..Self::new(scrolloff)
         }
     }
 
@@ -137,7 +150,7 @@ impl ReaderState {
     /// selection while it is on screen, else (dropping the selection) on the
     /// first line of text below the top margin.
     pub fn park(&mut self, l: &DocLayout) {
-        if self.mode != Mode::Normal || l.is_empty() {
+        if !self.reading || self.mode != Mode::Normal || l.is_empty() {
             return;
         }
         let bottom = (self.top + self.height as usize).min(l.lines.len());
@@ -463,7 +476,7 @@ impl ReaderState {
             _ => {}
         }
         match cmd {
-            Command::Move { motion, count } if self.mode == Mode::Normal => {
+            Command::Move { motion, count } if self.reading && self.mode == Mode::Normal => {
                 self.normal_move(l, motion, count)
             }
             Command::Move { motion, count } => self.do_move(l, motion, count),
@@ -477,7 +490,11 @@ impl ReaderState {
                 }
                 out
             }
-            Command::Yank { target, count } => self.yank(l, target, count),
+            Command::Yank { target, count } => {
+                let out = self.yank(l, target, count);
+                self.park(l);
+                out
+            }
             Command::SelectObject(obj) => self.select_object(l, obj),
             Command::Visual(kind) => {
                 self.mode = match self.mode {
@@ -650,6 +667,11 @@ impl ReaderState {
     fn normal_move(&mut self, l: &DocLayout, motion: Motion, count: Option<usize>) -> Outcome {
         match motion {
             Motion::Review { kind, .. } => {
+                // With nothing selected, look from the top of the screen, not
+                // from the parked cursor below the margin.
+                if self.selection.is_none() && self.top > 0 {
+                    self.cursor = l.snap(self.top - 1, END_COL);
+                }
                 let out = self.do_move(l, motion, count);
                 if out == Outcome::None {
                     self.select_here(l, Target::Review(kind));
@@ -1127,9 +1149,13 @@ impl ReaderState {
             me.want_col = pos.col;
             me.mode = match &s.then {
                 Then::Cursor => Mode::Cursor,
-                Then::Visual => Mode::Visual {
-                    kind: VisualKind::Char,
-                    anchor: pos,
+                // From a selection, `V` moves its end and keeps its start.
+                Then::Visual => match s.prev {
+                    Mode::Visual { kind, anchor } => Mode::Visual { kind, anchor },
+                    _ => Mode::Visual {
+                        kind: VisualKind::Char,
+                        anchor: pos,
+                    },
                 },
                 Then::Select(items) => {
                     let i = s.labels.iter().position(|t| t.pos == pos);
