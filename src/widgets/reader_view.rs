@@ -51,9 +51,8 @@ impl ReaderView<'_> {
         let l = self.layout;
         let rows = area.height as usize;
         let end = (self.top + rows).min(l.lines.len());
-        for line in self.top..end {
+        for (line, v) in l.lines.iter().enumerate().take(end).skip(self.top) {
             let y = area.y + (line - self.top) as u16;
-            let v = &l.lines[line];
             buf.set_line(area.x, y, &Line::from(v.spans.clone()), area.width);
             self.highlight_line(line, area.x, y, buf);
         }
