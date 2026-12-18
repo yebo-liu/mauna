@@ -92,7 +92,12 @@ impl App {
             Ex::Quit => Outcome::Quit,
             Ex::QuitAll => return true,
             Ex::Edit(path) => {
-                self.open_path(&expand_home(&path), super::Goes::Front);
+                let path = expand_home(&path);
+                if path.is_dir() {
+                    self.open_finder(super::Scope::Folder(super::open::absolute(&path)));
+                } else {
+                    self.open_path(&path, super::Goes::Front);
+                }
                 Outcome::None
             }
             Ex::Line(spec) => {
@@ -212,7 +217,11 @@ impl App {
             LeaderCmd::NextTab => self.next_tab(),
             LeaderCmd::PreviousTab => self.previous_tab(),
             LeaderCmd::PickTab => self.label_tabs(),
-            LeaderCmd::FindFile | LeaderCmd::FindInFolder => {}
+            LeaderCmd::FindFile => self.open_finder(super::Scope::Library),
+            LeaderCmd::FindInFolder => {
+                let scope = self.this_folder();
+                self.open_finder(scope);
+            }
             LeaderCmd::Resume => self.resume_picker(),
             LeaderCmd::GrepWord => {
                 match crate::reader::text::word_under(&self.tab.layout, self.tab.reader.cursor) {

@@ -289,3 +289,124 @@ fn a_setting_changed_in_one_tab_reaches_the_others() {
     assert_eq!(s.app.tab.reader.scrolloff, 3);
     assert!(s.text().contains("a line 3"));
 }
+
+/// A screen whose library is `dir`.
+fn library(dir: &Folder) -> Screen {
+    let mut s = Screen::new();
+    s.app.library.folders = vec![dir.0.display().to_string()];
+    s
+}
+
+#[test]
+fn the_finder_narrows_and_opens_in_a_tab() {
+    let dir = Folder::new("find");
+    dir.word("notes/geodynamics-of-plumes.docx");
+    dir.word("notes/subduction.docx");
+    dir.word("板块/重建.docx");
+    let mut s = library(&dir);
+    s.keys(" ff");
+    s.settle();
+    assert!(s.text().contains("Find 3/3"), "{}", s.text());
+    s.keys("geodyn plu");
+    assert!(s.text().contains("Find 1/3"), "{}", s.text());
+    s.keys("\r");
+    s.settle();
+    assert_eq!(s.front(), "geodynamics-of-plumes.docx");
+    // The document in front, its folder only; read files are marked.
+    s.keys(" fb");
+    s.settle();
+    let text = s.text();
+    assert!(text.contains("2/2") && text.contains("recent"), "{text}");
+    s.keys("subd\r");
+    s.settle();
+    assert_eq!(s.app.tab_count(), 2);
+    s.keys(" ff重建\r");
+    s.settle();
+    assert_eq!(s.front(), "重建.docx");
+}
+
+#[test]
+fn the_selection_stays_on_its_file_while_files_come_in() {
+    let dir = Folder::new("find_grow");
+    dir.word("b.docx");
+    dir.word("c.docx");
+    let mut s = library(&dir);
+    s.keys(" ff");
+    s.settle();
+    s.keys("\x1bj");
+    let selected = |s: &Screen| {
+        let row = s.rows().into_iter().find(|r| r.starts_with('▸')).unwrap();
+        row.split_whitespace().nth(2).unwrap().to_string()
+    };
+    let before = selected(&s);
+    let newest = dir.word("a.docx");
+    let finder = s.app.finder.as_mut().unwrap();
+    finder.add(crate::finder::scan::Found {
+        path: newest,
+        modified: Some(std::time::SystemTime::now() + Duration::from_secs(60)),
+    });
+    finder.sort();
+    s.draw();
+    assert!(s.text().contains("3/3"));
+    assert_eq!(selected(&s), before);
+}
+
+#[test]
+fn leaving_the_finder() {
+    let dir = Folder::new("find_leave");
+    dir.word("a.docx");
+    let mut s = library(&dir);
+    s.keys(" ff");
+    s.settle();
+    assert!(!s.keys("\x1b"));
+    assert!(s.keys("\x1b"), "nothing was open behind it");
+    let mut s = Screen::with(vec![long("x")]);
+    s.app.library.folders = vec![dir.0.display().to_string()];
+    s.keys(" ff");
+    s.settle();
+    assert!(!s.keys("\x1b\x1b"));
+    assert!(s.app.finder.is_none());
+    assert_eq!(s.front(), "x.docx");
+}
+
+#[test]
+fn a_file_deleted_since_it_was_listed() {
+    let dir = Folder::new("find_gone");
+    let a = dir.word("a.docx");
+    let mut s = library(&dir);
+    s.keys(" ff");
+    s.settle();
+    std::fs::remove_file(&a).unwrap();
+    s.keys("\r");
+    s.settle();
+    assert!(s.app.message_is_error, "{:?}", s.app.message);
+    // Listed anew, it is gone.
+    s.app.finder = None;
+    s.keys(" ff");
+    s.settle();
+    assert!(s.text().contains("No documents here"), "{}", s.text());
+}
+
+#[test]
+fn a_bad_file_goes_back_to_the_finder() {
+    let dir = Folder::new("find_bad");
+    std::fs::write(dir.0.join("bad.docx"), b"no").unwrap();
+    let mut s = library(&dir);
+    s.keys(" ff");
+    s.settle();
+    s.keys("\r");
+    s.settle();
+    assert!(s.app.finder.is_some());
+    assert!(s.app.message_is_error);
+}
+
+#[test]
+fn without_library_folders_the_finder_says_how_to_set_them() {
+    let mut s = Screen::sized(160, 20);
+    s.keys(" ff");
+    assert!(
+        s.text().contains("Set [library] folders in"),
+        "{}",
+        s.text()
+    );
+}

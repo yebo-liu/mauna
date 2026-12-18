@@ -5,15 +5,15 @@
 
 use std::collections::BTreeSet;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
 use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
     Frame,
 };
 
+use super::listbox::{Frames, ListAct, ListBox};
 use super::review::{anchor_text, reference, short_date, superscript};
 use super::App;
 use crate::document::{CitedItem, Document};
@@ -56,6 +56,54 @@ impl PickItem {
     }
 }
 
+impl PickItem {
+    /// Its line in the list: matches in bold yellow, the detail dim.
+    fn line(&self, width: usize, words: &[Vec<char>]) -> Line<'static> {
+        let chars: Vec<char> = self
+            .label
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let hit = matched(&self.label, words);
+        // A long paragraph shows from a little before its first match.
+        let mut start = 0;
+        if self.seek && chars.len() > width {
+            if let Some(first) = hit.iter().position(|&h| h) {
+                start = first.saturating_sub(width / 3);
+            }
+        }
+        let mut spans = Vec::new();
+        if start > 0 {
+            spans.push(Span::styled("…", Style::default().fg(Color::DarkGray)));
+        }
+        let strong = Style::default()
+            .fg(Color::Yellow)
+            .add_modifier(Modifier::BOLD);
+        let mut run = String::new();
+        let mut run_hit = false;
+        for (j, &c) in chars.iter().enumerate().skip(start).take(width + 1) {
+            let h = hit.get(j).copied().unwrap_or(false);
+            if h != run_hit && !run.is_empty() {
+                let style = if run_hit { strong } else { Style::default() };
+                spans.push(Span::styled(std::mem::take(&mut run), style));
+            }
+            run_hit = h;
+            run.push(c);
+        }
+        if !run.is_empty() {
+            let style = if run_hit { strong } else { Style::default() };
+            spans.push(Span::styled(run, style));
+        }
+        if !self.detail.is_empty() {
+            spans.push(Span::styled(
+                format!("  {}", self.detail),
+                Style::default().fg(Color::DarkGray),
+            ));
+        }
+        Line::from(spans)
+    }
+}
+
 /// Where the reader was when the picker opened.
 #[derive(Debug, Clone)]
 struct Origin {
@@ -81,19 +129,10 @@ pub enum Source {
 pub struct Picker {
     pub title: &'static str,
     pub source: Source,
-    /// False once Esc stops typing: then `j`/`k` move and `q` closes.
-    pub typing: bool,
-    /// `g` typed in normal mode, waiting for a second `g`.
-    pending_g: bool,
+    list: ListBox,
     pub items: Vec<PickItem>,
-    pub query: String,
     /// The items that match the query, as indices into `items`.
     pub shown: Vec<usize>,
-    /// Index into `shown`.
-    pub selected: usize,
-    pub state: ListState,
-    /// List rows when last drawn, for page moves.
-    pub rows: usize,
     /// Show nothing until something is typed (grep).
     needs_query: bool,
     /// The items are in document order, so the selection can start at
@@ -140,39 +179,6 @@ fn matched(label: &str, words: &[Vec<char>]) -> Vec<bool> {
     hit
 }
 
-/// Letters that pick a row in list mode, top row first: none of the keys
-/// list mode uses (`j k g G q i a /`).
-const LIST_LABELS: &str = "sdfhlwertyuopzxcvbnm";
-
-/// The first row on screen so that `selected` shows in `rows` rows, moving
-/// from `offset` as little as possible.
-fn scrolled(offset: usize, selected: usize, rows: usize) -> usize {
-    if selected < offset {
-        selected
-    } else if rows > 0 && selected >= offset + rows {
-        selected + 1 - rows
-    } else {
-        offset
-    }
-}
-
-/// The row (index into the shown items) a label letter picks, with `first`
-/// the first row on screen and `rows` the rows shown.
-fn row_for_label(first: usize, rows: usize, c: char) -> Option<usize> {
-    let i = LIST_LABELS.chars().position(|l| l == c)?;
-    (i < rows).then_some(first + i)
-}
-
-/// `Ctrl-w`: drop the last word and the space after it.
-fn delete_word(s: &mut String) {
-    let kept = s.trim_end().len();
-    let start = s[..kept]
-        .char_indices()
-        .rfind(|(_, c)| c.is_whitespace())
-        .map_or(0, |(i, c)| i + c.len_utf8());
-    s.truncate(start);
-}
-
 /// Text on one line: runs of white space become one space.
 fn one_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -183,14 +189,9 @@ impl Picker {
         let mut p = Picker {
             title,
             source: Source::Kind(PickKind::Headings),
-            typing: true,
-            pending_g: false,
+            list: ListBox::default(),
             items,
-            query: String::new(),
             shown: Vec::new(),
-            selected: 0,
-            state: ListState::default(),
-            rows: 1,
             needs_query,
             positional: true,
             origin,
@@ -203,7 +204,7 @@ impl Picker {
     /// starts at the item the cursor is in or has passed; with one, at the
     /// first match from the cursor on, as `/` would find it.
     fn refilter(&mut self) {
-        let words = words(&self.query);
+        let words = words(&self.list.query);
         self.shown = if self.needs_query && words.is_empty() {
             Vec::new()
         } else {
@@ -213,7 +214,7 @@ impl Picker {
         };
         let at = self.origin.cursor;
         let pos = |&i: &usize| self.items[i].pos;
-        self.selected = if !self.positional {
+        let selected = if !self.positional {
             0
         } else if words.is_empty() {
             self.shown.iter().rposition(|i| pos(i) <= at).unwrap_or(0)
@@ -232,28 +233,11 @@ impl Picker {
             };
             self.shown.iter().position(after).unwrap_or(0)
         };
-        self.state = ListState::default();
-        self.state
-            .select((!self.shown.is_empty()).then_some(self.selected));
-    }
-
-    /// Move the selection; single steps wrap around.
-    fn step(&mut self, by: isize) {
-        let n = self.shown.len() as isize;
-        if n == 0 {
-            return;
-        }
-        let i = self.selected as isize + by;
-        self.selected = if by.abs() == 1 {
-            i.rem_euclid(n)
-        } else {
-            i.clamp(0, n - 1)
-        } as usize;
-        self.state.select(Some(self.selected));
+        self.list.reset(selected, self.shown.len());
     }
 
     fn current(&self) -> Option<&PickItem> {
-        self.items.get(*self.shown.get(self.selected)?)
+        self.items.get(*self.shown.get(self.list.selected)?)
     }
 
     /// Where the selected item takes the cursor.
@@ -262,56 +246,9 @@ impl Picker {
         if !item.seek {
             return Some(item.pos);
         }
-        let first = words(&self.query).into_iter().next()?;
+        let first = words(&self.list.query).into_iter().next()?;
         let ch = find(&item.hay, &first)?;
         Some(TextPos { ch, ..item.pos })
-    }
-
-    /// The list line for item `i`: matches in bold yellow, the detail dim.
-    fn line(&self, i: usize, width: usize, words: &[Vec<char>]) -> Line<'static> {
-        let item = &self.items[i];
-        let chars: Vec<char> = item
-            .label
-            .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect();
-        let hit = matched(&item.label, words);
-        // A long paragraph shows from a little before its first match.
-        let mut start = 0;
-        if item.seek && chars.len() > width {
-            if let Some(first) = hit.iter().position(|&h| h) {
-                start = first.saturating_sub(width / 3);
-            }
-        }
-        let mut spans = Vec::new();
-        if start > 0 {
-            spans.push(Span::styled("…", Style::default().fg(Color::DarkGray)));
-        }
-        let strong = Style::default()
-            .fg(Color::Yellow)
-            .add_modifier(Modifier::BOLD);
-        let mut run = String::new();
-        let mut run_hit = false;
-        for (j, &c) in chars.iter().enumerate().skip(start).take(width + 1) {
-            let h = hit.get(j).copied().unwrap_or(false);
-            if h != run_hit && !run.is_empty() {
-                let style = if run_hit { strong } else { Style::default() };
-                spans.push(Span::styled(std::mem::take(&mut run), style));
-            }
-            run_hit = h;
-            run.push(c);
-        }
-        if !run.is_empty() {
-            let style = if run_hit { strong } else { Style::default() };
-            spans.push(Span::styled(run, style));
-        }
-        if !item.detail.is_empty() {
-            spans.push(Span::styled(
-                format!("  {}", item.detail),
-                Style::default().fg(Color::DarkGray),
-            ));
-        }
-        Line::from(spans)
     }
 }
 
@@ -554,7 +491,7 @@ impl App {
             Source::Kind(PickKind::Marks) | Source::Kind(PickKind::Jumps)
         );
         p.source = source;
-        p.query = query.to_string();
+        p.list.query = query.to_string();
         p.refilter();
         self.picker = Some(p);
         if !query.is_empty() {
@@ -565,61 +502,12 @@ impl App {
     /// A key while a picker is open.
     pub(super) fn picker_key(&mut self, key: KeyEvent) {
         let Some(p) = &mut self.picker else { return };
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        let alt = key.modifiers.contains(KeyModifiers::ALT);
-        let page = p.rows.max(1) as isize;
-        let half = (page / 2).max(1);
-        let all = p.shown.len() as isize;
-        let g = std::mem::take(&mut p.pending_g);
-        let mut typed = false;
-        // Keys that mean the same whether typing or not.
-        match key.code {
-            KeyCode::Char('c') if ctrl => return self.close_picker(false),
-            KeyCode::Enter => return self.close_picker(true),
-            KeyCode::Up | KeyCode::BackTab => p.step(-1),
-            KeyCode::Down | KeyCode::Tab => p.step(1),
-            KeyCode::Char('p' | 'k') if ctrl => p.step(-1),
-            KeyCode::Char('n' | 'j') if ctrl => p.step(1),
-            KeyCode::Char('u') if ctrl => p.step(-half),
-            KeyCode::Char('d') if ctrl => p.step(half),
-            KeyCode::PageUp => p.step(-page),
-            KeyCode::PageDown => p.step(page),
-            // Esc stops typing; with nothing to move through, it closes.
-            KeyCode::Esc if p.typing && !p.shown.is_empty() => p.typing = false,
-            KeyCode::Esc => return self.close_picker(false),
-            _ if p.typing => match key.code {
-                KeyCode::Backspace => typed = p.query.pop().is_some(),
-                KeyCode::Char('w') if ctrl => {
-                    delete_word(&mut p.query);
-                    typed = true;
-                }
-                KeyCode::Char(c) if !ctrl && !alt => {
-                    p.query.push(c);
-                    typed = true;
-                }
-                _ => return,
-            },
-            KeyCode::Char(c) if !ctrl && !alt => match c {
-                'j' => p.step(1),
-                'k' => p.step(-1),
-                'G' => p.step(all),
-                'g' if g => p.step(-all),
-                'g' => p.pending_g = true,
-                'q' => return self.close_picker(false),
-                'i' | 'a' | 'I' | 'A' | '/' => p.typing = true,
-                c => match row_for_label(p.state.offset(), p.rows, c) {
-                    Some(i) if i < p.shown.len() => {
-                        p.selected = i;
-                        p.state.select(Some(i));
-                        return self.close_picker(true);
-                    }
-                    _ => return,
-                },
-            },
-            _ => return,
-        }
-        if typed {
-            p.refilter();
+        match p.list.key(key, p.shown.len()) {
+            ListAct::Nothing => return,
+            ListAct::Close => return self.close_picker(false),
+            ListAct::Accept => return self.close_picker(true),
+            ListAct::Typed => p.refilter(),
+            ListAct::Moved => {}
         }
         self.preview_picked();
     }
@@ -647,7 +535,7 @@ impl App {
     /// reader was. Folds the previews opened close again on Esc.
     fn close_picker(&mut self, accept: bool) {
         let Some(p) = self.picker.take() else { return };
-        self.tab.last_picker = Some((p.source.clone(), p.query.clone()));
+        self.tab.last_picker = Some((p.source.clone(), p.list.query.clone()));
         let to = p.target().filter(|_| accept);
         // Close the folds the previews opened; the choice opens its own.
         if self.tab.reader.folds != p.origin.folds {
@@ -680,102 +568,32 @@ impl App {
     pub(super) fn draw_picker(&mut self, f: &mut Frame, area: Rect) {
         let background = self.background;
         let Some(p) = &mut self.picker else { return };
-        if area.height < 3 {
-            return;
-        }
-        let most = ((area.height as usize) * 2 / 5)
-            .max(3)
-            .min(area.height as usize - 2);
-        let rows = if p.needs_query {
-            most
-        } else {
-            p.items.len().clamp(1, most)
-        };
-        p.rows = rows;
-        let height = rows as u16 + 2;
-        let rect = Rect {
-            y: area.bottom() - height,
-            height,
-            ..area
-        };
-        super::draw::clear(f, rect);
-
-        let count = if p.needs_query && p.query.trim().is_empty() {
+        let waiting = p.needs_query && p.list.query.trim().is_empty();
+        let count = if waiting {
             String::new()
         } else {
             format!(" {}/{}", p.shown.len(), p.items.len())
         };
-        let block = Block::default()
-            .borders(Borders::TOP)
-            .border_style(Style::default().fg(Color::Cyan))
-            .title(format!(" {}{count} ", p.title));
-        let inner = block.inner(rect);
-        f.render_widget(block, rect);
-
-        let prompt = Rect { height: 1, ..inner };
-        let cyan = Style::default().fg(Color::Cyan);
-        let dim = Style::default().fg(Color::DarkGray);
-        let (mark, hint) = if p.typing {
-            ("> ", "")
-        } else {
-            ("  ", "   j/k move · letter or Enter go · / type · Esc back")
-        };
-        f.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::styled(mark, cyan),
-                Span::raw(p.query.clone()),
-                Span::styled(hint, dim),
-            ])),
-            prompt,
-        );
-        if p.typing {
-            let col = 2 + unicode_width::UnicodeWidthStr::width(p.query.as_str()) as u16;
-            f.set_cursor_position((prompt.x + col.min(prompt.width.saturating_sub(1)), prompt.y));
-        }
-
-        let list_area = Rect {
-            y: inner.y + 1,
-            height: inner.height.saturating_sub(1),
-            ..inner
-        };
-        if p.shown.is_empty() {
-            let note = if p.needs_query && p.query.trim().is_empty() {
+        let frames = Frames {
+            title: format!("{}{count}", p.title),
+            rows: if p.needs_query {
+                usize::MAX
+            } else {
+                p.items.len()
+            },
+            empty: if waiting {
                 "Type to search the text"
             } else {
                 "No matches"
-            };
-            f.render_widget(Paragraph::new(Span::styled(note, dim)), list_area);
-            return;
-        }
-        let width = (list_area.width as usize).saturating_sub(2);
-        let words = words(&p.query);
-        // Scroll the list so the selected row shows before the rows get
-        // their letters (the list widget would otherwise scroll after).
-        let rows = list_area.height as usize;
-        let first = scrolled(p.state.offset(), p.selected, rows);
-        *p.state.offset_mut() = first;
-        let lines: Vec<ListItem> = p
-            .shown
-            .iter()
-            .enumerate()
-            .map(|(row, &i)| {
-                let mut line = p.line(i, width.saturating_sub(2), &words);
-                if !p.typing {
-                    // Rows on screen get a letter that picks them.
-                    let label = (row >= first)
-                        .then(|| LIST_LABELS.chars().nth(row - first))
-                        .flatten()
-                        .map_or("  ".to_string(), |c| format!("{c} "));
-                    line.spans
-                        .insert(0, Span::styled(label, Style::default().fg(Color::Magenta)));
-                }
-                ListItem::new(line)
-            })
-            .collect();
-        let list = List::new(lines)
-            .highlight_style(background.picker_selection())
-            .highlight_symbol("▸ ");
-        f.render_stateful_widget(list, list_area, &mut p.state);
+            },
+            foot: None,
+            background,
+        };
+        let words = words(&p.list.query);
+        let (items, shown) = (&p.items, &p.shown);
+        p.list.draw(f, area, shown.len(), frames, |row, width| {
+            items[shown[row]].line(width, &words)
+        });
     }
 }
 
@@ -805,28 +623,12 @@ mod tests {
     #[test]
     fn every_word_must_match_in_any_case() {
         let mut p = picker(&["Figure 1. Map", "Figure 2. Ages", "Table 1. Map data"], 0);
-        p.query = "map FIG".into();
+        p.list.query = "map FIG".into();
         p.refilter();
         assert_eq!(shown(&p), vec!["Figure 1. Map"]);
-        p.query = "map".into();
+        p.list.query = "map".into();
         p.refilter();
         assert_eq!(shown(&p), vec!["Figure 1. Map", "Table 1. Map data"]);
-    }
-
-    #[test]
-    fn list_labels_skip_navigation_keys_and_pick_rows() {
-        for c in ['j', 'k', 'g', 'G', 'q', 'i', 'a', '/'] {
-            assert!(!LIST_LABELS.contains(c), "{c}");
-        }
-        assert_eq!(row_for_label(0, 10, 's'), Some(0));
-        assert_eq!(row_for_label(5, 10, 'd'), Some(6));
-        // A letter past the rows on screen picks nothing.
-        assert_eq!(row_for_label(0, 2, 'h'), None);
-        assert_eq!(row_for_label(0, 10, 'j'), None);
-        // The list scrolls to the selection before labelling.
-        assert_eq!(scrolled(0, 30, 10), 21);
-        assert_eq!(scrolled(25, 3, 10), 3);
-        assert_eq!(scrolled(5, 8, 10), 5);
     }
 
     #[test]
@@ -844,26 +646,13 @@ mod tests {
         assert_eq!(p.current().unwrap().label, "c");
         // With a query: the first match from the cursor on, else the first.
         let mut p = picker(&["x1", "y", "x2", "y", "x3"], 3);
-        p.query = "x".into();
+        p.list.query = "x".into();
         p.refilter();
         assert_eq!(p.current().unwrap().label, "x3");
         let mut p = picker(&["x1", "y", "y"], 2);
-        p.query = "x".into();
+        p.list.query = "x".into();
         p.refilter();
         assert_eq!(p.current().unwrap().label, "x1");
-    }
-
-    #[test]
-    fn single_steps_wrap_and_pages_stop() {
-        let mut p = picker(&["a", "b", "c"], 0);
-        p.step(-1);
-        assert_eq!(p.current().unwrap().label, "c");
-        p.step(1);
-        assert_eq!(p.current().unwrap().label, "a");
-        p.step(10);
-        assert_eq!(p.current().unwrap().label, "c");
-        p.step(-10);
-        assert_eq!(p.current().unwrap().label, "a");
     }
 
     #[test]
@@ -885,25 +674,9 @@ mod tests {
         let mut p = Picker::new("Grep", vec![item], true, origin);
         assert!(p.shown.is_empty());
         assert_eq!(p.target(), None);
-        p.query = "igneous province".into();
+        p.list.query = "igneous province".into();
         p.refilter();
         assert_eq!(p.target(), Some(TextPos { block: 4, ch: 10 }));
-    }
-
-    #[test]
-    fn ctrl_w_drops_a_word_after_any_space() {
-        for (from, to) in [
-            ("large igneous", "large "),
-            ("large igneous  ", "large "),
-            ("java", ""),
-            ("large\u{a0}igneous", "large\u{a0}"),
-            ("板块\u{3000}重建", "板块\u{3000}"),
-            ("", ""),
-        ] {
-            let mut s = from.to_string();
-            delete_word(&mut s);
-            assert_eq!(s, to, "{from:?}");
-        }
     }
 
     #[test]
@@ -924,13 +697,13 @@ mod tests {
             grep("plume", 2),
         ];
         let mut p = Picker::new("Grep", items, true, origin.clone());
-        p.query = "plume".into();
+        p.list.query = "plume".into();
         p.refilter();
         // Block 1's match starts at 4, before the cursor: the next one.
         assert_eq!(p.target(), Some(TextPos { block: 2, ch: 0 }));
         let items = vec![grep("a plume", 0), grep("the cat, plume", 1)];
         let mut p = Picker::new("Grep", items, true, origin);
-        p.query = "plume".into();
+        p.list.query = "plume".into();
         p.refilter();
         assert_eq!(p.target(), Some(TextPos { block: 1, ch: 9 }));
     }

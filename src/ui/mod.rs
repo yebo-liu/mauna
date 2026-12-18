@@ -6,6 +6,8 @@ mod app_tests;
 mod command;
 mod draw;
 mod figures;
+mod finder;
+mod listbox;
 mod noninteractive;
 mod open;
 mod picker;
@@ -47,6 +49,7 @@ use crate::{
 };
 use command::CmdLine;
 use figures::Figures;
+use finder::{Finder, Scope};
 use open::{Goes, Opener};
 use tab::{DocTab, Look};
 
@@ -100,6 +103,12 @@ pub struct App {
     repaint: bool,
     /// A leader-menu list (`Space f h`, ...).
     picker: Option<picker::Picker>,
+    /// The file finder (`Space f f`).
+    finder: Option<Finder>,
+    /// The files it found before, by where it looked, and where last.
+    found: HashMap<Scope, Vec<crate::finder::rank::Entry>>,
+    last_scope: Scope,
+    library: crate::config::LibraryConfig,
     parser: VimParser,
     keymap: Keymap,
     custom: HashMap<KeyBinding, Action>,
@@ -163,6 +172,10 @@ impl App {
             graphics: None,
             repaint: false,
             picker: None,
+            finder: None,
+            found: HashMap::new(),
+            last_scope: Scope::Library,
+            library: config.library.clone(),
             parser: VimParser::default(),
             keymap: config.build_keymap(),
             custom: config.custom_bindings(),
@@ -438,6 +451,9 @@ impl App {
             self.picker_key(key);
             return false;
         }
+        if self.finder.is_some() {
+            return self.finder_key(key);
+        }
         if self.tab.popup.is_some() {
             self.popup_key(key);
             return false;
@@ -584,7 +600,8 @@ impl App {
 
     fn handle_mouse(&mut self, mouse: MouseEvent) {
         self.tab.anim = None;
-        if self.cmdline.is_some() || self.tab.reader.mode == Mode::Label || self.picker.is_some() {
+        let choosing = self.picker.is_some() || self.finder.is_some();
+        if self.cmdline.is_some() || self.tab.reader.mode == Mode::Label || choosing {
             return;
         }
         self.tab_letters = false;
@@ -813,34 +830,66 @@ impl App {
         let _ = manager.save();
     }
 
+    /// Show the first document and load the others named with it.
+    fn start_with(&mut self, document: Document, rest: &[PathBuf], failed: &[String], cli: &Cli) {
+        let figures = if self.images {
+            Figures::decode(&document, self.graphics())
+        } else {
+            Figures::default()
+        };
+        let startup = Startup {
+            saved: None,
+            search: cli.search.clone(),
+            page: cli.page,
+            outline: cli.outline,
+        };
+        self.message = crate::document::convert::notice(Path::new(&document.metadata.file_path));
+        let tab = self.new_tab(document, figures, startup);
+        self.show_in_front(tab);
+        for (i, path) in rest.iter().enumerate() {
+            self.open_path(path, Goes::Behind(i));
+        }
+        if !failed.is_empty() {
+            self.error(failed.join("; "));
+        }
+    }
+
     /// Take what other threads have finished; true when the screen changed.
     fn tick(&mut self) -> bool {
         let loaded = self.take_loaded();
         self.repaint |= loaded;
-        loaded
+        loaded | self.tick_finder()
     }
 
     /// Other threads are at work: look in on them often.
     fn busy(&self) -> bool {
-        self.opener.is_loading()
+        self.opener.is_loading() || self.finder.as_ref().is_some_and(Finder::reading)
     }
 }
 
-/// What the viewer starts with: the first document that could be read, the
-/// files after it, and why others could not be read.
-pub struct Opening {
-    pub document: Document,
-    pub rest: Vec<PathBuf>,
-    pub failed: Vec<String>,
+/// What the viewer starts with.
+pub enum Opening {
+    /// The first document that could be read, the files after it, and why
+    /// others could not be read.
+    Documents {
+        first: Box<Document>,
+        rest: Vec<PathBuf>,
+        failed: Vec<String>,
+    },
+    /// The file finder, on this folder or (None) the library.
+    Finder(Option<PathBuf>),
 }
 
 pub async fn run_viewer(opening: Opening, cli: &Cli, config: &Config) -> Result<()> {
-    let Opening {
-        document,
-        rest,
-        failed,
-    } = opening;
     if !cli.force_ui && !IsTty::is_tty(&io::stdout()) {
+        let Opening::Documents {
+            first: document,
+            rest,
+            failed,
+        } = opening
+        else {
+            anyhow::bail!("Please provide a document file to view");
+        };
         for note in failed {
             eprintln!("mauna: {note}");
         }
@@ -860,26 +909,16 @@ pub async fn run_viewer(opening: Opening, cli: &Cli, config: &Config) -> Result<
     let mut terminal = Terminal::new(backend)?;
 
     let mut app = App::new(cli, config);
-    let figures = if app.images {
-        let graphics = app.graphics();
-        Figures::decode(&document, graphics)
-    } else {
-        Figures::default()
-    };
-    let startup = Startup {
-        saved: None,
-        search: cli.search.clone(),
-        page: cli.page,
-        outline: cli.outline,
-    };
-    app.message = crate::document::convert::notice(Path::new(&document.metadata.file_path));
-    let tab = app.new_tab(document, figures, startup);
-    app.show_in_front(tab);
-    for (i, path) in rest.iter().enumerate() {
-        app.open_path(path, Goes::Behind(i));
-    }
-    if !failed.is_empty() {
-        app.error(failed.join("; "));
+    match opening {
+        Opening::Documents {
+            first,
+            rest,
+            failed,
+        } => app.start_with(*first, &rest, &failed, cli),
+        Opening::Finder(folder) => {
+            let folder = folder.map(|f| Scope::Folder(open::absolute(&f)));
+            app.open_finder(folder.unwrap_or(Scope::Library));
+        }
     }
     let res = run_app(&mut terminal, &mut app);
     app.save_tabs(&app.tabs().collect::<Vec<_>>());

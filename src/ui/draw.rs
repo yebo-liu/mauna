@@ -87,6 +87,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.picker.is_some() {
         app.draw_picker(f, rows[0]);
     }
+    if app.finder.is_some() {
+        app.draw_finder(f, rows[0]);
+    }
 
     if app.show_help {
         draw_help(f, app);
@@ -245,8 +248,10 @@ fn draw_document(f: &mut Frame, area: Rect, app: &mut App) {
     );
 
     let c = app.tab.reader.cursor;
-    let typing =
-        app.tab.reader.mode == Mode::Prompt || app.cmdline.is_some() || app.picker.is_some();
+    let typing = app.tab.reader.mode == Mode::Prompt
+        || app.cmdline.is_some()
+        || app.picker.is_some()
+        || app.finder.is_some();
     let hidden = app.vim && matches!(app.tab.reader.mode, Mode::Normal | Mode::Label);
     if app.tab.anim.is_none() && !app.show_help && !typing && !hidden && c.line >= top {
         let row = c.line - top;
@@ -281,6 +286,7 @@ fn draw_outline(f: &mut Frame, area: Rect, app: &mut App) {
 fn draw_status(f: &mut Frame, area: Rect, app: &App) {
     let (badge, badge_bg) = match (app.tab.view, app.tab.reader.mode) {
         _ if app.picker.is_some() => (" PICK ", Color::Cyan),
+        _ if app.finder.is_some() => (" FIND ", Color::Cyan),
         (View::Outline, _) => (" OUTLINE ", Color::Green),
         (
             _,

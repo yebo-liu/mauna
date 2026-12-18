@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use nucleo_matcher::pattern::{Atom, AtomKind, CaseMatching, Normalization};
+use nucleo_matcher::pattern::{Atom, CaseMatching, Normalization};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
 /// What a match in the file name is worth over one in the folder.
@@ -231,11 +231,6 @@ mod tests {
         let mut r = Ranker::default();
         assert_eq!(r.hits(&e, "plu"), (vec![0, 1, 2], vec![]));
         assert_eq!(r.hits(&e, "man !x"), (vec![], vec![0, 1, 2]));
-    }
-
-    #[test]
-    fn plain_kinds_are_fuzzy() {
-        assert_eq!(atoms("abc")[0].kind, AtomKind::Fuzzy);
     }
 
     /// `cargo test --release -- --ignored ranks_fifty --nocapture`

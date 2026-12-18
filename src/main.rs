@@ -169,8 +169,20 @@ async fn main() -> Result<()> {
 
     let cfg = config::Config::load()?;
 
-    if cli.files.is_empty() {
-        anyhow::bail!("Please provide a document file to view");
+    // `mauna` alone and `mauna folder` open the file finder.
+    let folder = match &cli.files[..] {
+        [] => Some(None),
+        [path] if path.is_dir() => Some(Some(path.clone())),
+        _ => None,
+    };
+    if let Some(folder) = folder {
+        if cli.export.is_some() || cli.extract_images.is_some() {
+            anyhow::bail!("Please provide a document file");
+        }
+        cli.images = !cli.no_images && (cli.images || cfg.display.images);
+        let result = ui::run_viewer(ui::Opening::Finder(folder), &cli, &cfg).await;
+        image_extractor::remove_run_dir();
+        return result;
     }
     if cli.files.len() > 1 {
         if cli.export.is_some() {
@@ -265,8 +277,8 @@ async fn main() -> Result<()> {
 
     // Start terminal UI; the figures extracted for it are only needed while it runs
     // The viewer reads tracked changes through its review mode.
-    let opening = ui::Opening {
-        document,
+    let opening = ui::Opening::Documents {
+        first: Box::new(document),
         rest: rest.collect(),
         failed,
     };
@@ -284,6 +296,12 @@ async fn load(
 ) -> Result<document::Document> {
     if !path.exists() {
         anyhow::bail!("File not found: {}", path.display());
+    }
+    if path.is_dir() {
+        anyhow::bail!(
+            "{} is a folder; open it alone to choose a file",
+            path.display()
+        );
     }
     let path = path.to_path_buf();
     tokio::task::spawn_blocking(move || document::load_document(&path, options)).await?

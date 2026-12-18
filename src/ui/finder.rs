@@ -1,0 +1,412 @@
+//! The file finder (`Space f f`, `Space f b`): a list of the documents in
+//! the library or a folder, filtered by what is typed.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use crossterm::event::KeyEvent;
+use ratatui::{
+    layout::Rect,
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    Frame,
+};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+use super::listbox::{Frames, ListAct, ListBox};
+use super::{App, Goes};
+use crate::config::Config;
+use crate::document::formats::is_readable;
+use crate::finder::rank::{Entry, Ranker};
+use crate::finder::scan::{self, Found, Scan};
+use crate::state::StateManager;
+
+/// While folders are being read, the list is sorted again this often.
+const SORT_EVERY: Duration = Duration::from_millis(120);
+
+/// Where the finder looks.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Scope {
+    /// The `[library]` folders; without any, the folder mauna started in.
+    Library,
+    Folder(PathBuf),
+}
+
+pub struct Finder {
+    scope: Scope,
+    list: ListBox,
+    entries: Vec<Entry>,
+    /// Each entry's index, by path.
+    index: HashMap<PathBuf, usize>,
+    /// The entries that match, best first.
+    shown: Vec<usize>,
+    ranker: Ranker,
+    /// The folders being read; None once they all are.
+    scan: Option<Scan>,
+    /// The files this reading found: others of `entries` are gone from disk.
+    seen: HashSet<PathBuf>,
+    /// The selection was moved by hand, so it stays on its file while the
+    /// list grows.
+    moved: bool,
+    /// Files came in since the list was sorted.
+    unsorted: bool,
+    sorted_at: Instant,
+    foot: Option<String>,
+}
+
+impl Finder {
+    pub(super) fn add(&mut self, found: Found) {
+        self.seen.insert(found.path.clone());
+        match self.index.get(&found.path) {
+            Some(&i) => self.entries[i].modified = found.modified,
+            None => self.push(entry(found.path, found.modified)),
+        }
+        self.unsorted = true;
+    }
+
+    fn push(&mut self, e: Entry) {
+        self.index.insert(e.path.clone(), self.entries.len());
+        self.entries.push(e);
+    }
+
+    /// Filter and sort, keeping the selected file when it was chosen by hand.
+    pub(super) fn sort(&mut self) {
+        let kept = self
+            .current()
+            .filter(|_| self.moved)
+            .map(|e| e.path.clone());
+        self.shown = self.ranker.rank(&self.entries, &self.list.query);
+        self.unsorted = false;
+        self.sorted_at = Instant::now();
+        let at = kept
+            .and_then(|path| self.index.get(&path))
+            .and_then(|i| self.shown.iter().position(|s| s == i));
+        match at {
+            Some(row) => self.list.select(row, self.shown.len()),
+            None => {
+                self.moved = false;
+                self.list.reset(0, self.shown.len());
+            }
+        }
+    }
+
+    /// Folders are still being read.
+    pub fn reading(&self) -> bool {
+        self.scan.is_some()
+    }
+
+    fn current(&self) -> Option<&Entry> {
+        self.entries.get(*self.shown.get(self.list.selected)?)
+    }
+
+    /// Take the files found so far; true when the list changed.
+    fn tick(&mut self) -> bool {
+        let Some(scan) = &mut self.scan else {
+            return false;
+        };
+        let found = scan.poll();
+        let done = scan.done();
+        for f in found {
+            self.add(f);
+        }
+        if done {
+            self.scan = None;
+            // Remembered files that are gone: not found again, nor still
+            // there as files read before from elsewhere.
+            let seen = std::mem::take(&mut self.seen);
+            let path = self
+                .current()
+                .filter(|_| self.moved)
+                .map(|e| e.path.clone());
+            let entries = std::mem::take(&mut self.entries);
+            self.index.clear();
+            self.shown.clear();
+            for e in entries {
+                if seen.contains(&e.path) || (e.recent.is_some() && e.path.exists()) {
+                    self.push(e);
+                }
+            }
+            // `sort` looks the kept file up by the old row: put it there.
+            if let Some(&i) = path.as_ref().and_then(|p| self.index.get(p)) {
+                self.shown = vec![i];
+                self.list.select(0, 1);
+            }
+            self.sort();
+            return true;
+        }
+        if self.unsorted && self.sorted_at.elapsed() >= SORT_EVERY {
+            self.sort();
+            return true;
+        }
+        false
+    }
+}
+
+fn entry(path: PathBuf, modified: Option<std::time::SystemTime>) -> Entry {
+    Entry {
+        name: super::open::file_name(&path),
+        folder: path.parent().map(short).unwrap_or_default(),
+        recent: None,
+        modified,
+        path,
+    }
+}
+
+/// A folder with the home folder as `~`.
+fn short(folder: &Path) -> String {
+    if let Some(rest) = dirs::home_dir().and_then(|h| folder.strip_prefix(h).ok()) {
+        return if rest.as_os_str().is_empty() {
+            "~".into()
+        } else {
+            format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display())
+        };
+    }
+    folder.display().to_string()
+}
+
+impl App {
+    /// `Space f b`: the folder of the document in front.
+    pub(super) fn this_folder(&self) -> Scope {
+        match self.tab.path().parent().filter(|_| !self.tab.blank) {
+            Some(folder) => Scope::Folder(super::open::absolute(folder)),
+            None => Scope::Library,
+        }
+    }
+
+    /// The folders `scope` reads.
+    fn roots(&self, scope: &Scope) -> Vec<PathBuf> {
+        match scope {
+            Scope::Folder(folder) => vec![folder.clone()],
+            Scope::Library if self.library.folders.is_empty() => {
+                vec![super::open::absolute(Path::new("."))]
+            }
+            Scope::Library => self.library.roots(),
+        }
+    }
+
+    pub(super) fn open_finder(&mut self, scope: Scope) {
+        let roots = self.roots(&scope);
+        let foot = (scope == Scope::Library && self.library.folders.is_empty()).then(|| {
+            let settings = Config::config_file_path()
+                .map_or("the settings file".into(), |p| p.display().to_string());
+            format!(
+                "Looking in {}. Set [library] folders in {settings} to look elsewhere",
+                short(&roots[0])
+            )
+        });
+        let mut finder = Finder {
+            list: ListBox::default(),
+            entries: Vec::new(),
+            index: HashMap::new(),
+            shown: Vec::new(),
+            ranker: Ranker::default(),
+            scan: Some(scan::start(roots.clone(), self.library.ignore.clone())),
+            seen: HashSet::new(),
+            moved: false,
+            unsorted: false,
+            sorted_at: Instant::now(),
+            foot,
+            scope,
+        };
+        for e in self.found.get(&finder.scope).into_iter().flatten() {
+            finder.push(e.clone());
+        }
+        for (path, read) in self.read_before() {
+            let here =
+                finder.scope == Scope::Library || roots.iter().any(|root| path.starts_with(root));
+            if !here || !is_readable(&path) || !path.exists() {
+                continue;
+            }
+            if !finder.index.contains_key(&path) {
+                let modified = path.metadata().ok().and_then(|m| m.modified().ok());
+                finder.push(entry(path.clone(), modified));
+            }
+            let i = finder.index[&path];
+            finder.entries[i].recent = Some(read);
+        }
+        finder.sort();
+        self.message = None;
+        self.finder = Some(finder);
+    }
+
+    /// The documents read before: the saved ones, and those in tabs.
+    fn read_before(&self) -> Vec<(PathBuf, std::time::SystemTime)> {
+        let mut all: HashMap<PathBuf, std::time::SystemTime> = HashMap::new();
+        if self.persist {
+            if let Ok(saved) = StateManager::load() {
+                all.extend(saved.read_before().map(|(p, t)| (p.to_path_buf(), t)));
+            }
+        }
+        for tab in self.tabs().filter(|t| !t.blank) {
+            let now = std::time::SystemTime::now();
+            all.insert(super::open::absolute(tab.path()), now);
+        }
+        all.into_iter().collect()
+    }
+
+    /// Take what the finder's threads found; true when the list changed.
+    pub(super) fn tick_finder(&mut self) -> bool {
+        self.finder.as_mut().is_some_and(Finder::tick)
+    }
+
+    /// A key while the finder is open; true means quit.
+    pub(super) fn finder_key(&mut self, key: KeyEvent) -> bool {
+        let Some(finder) = &mut self.finder else {
+            return false;
+        };
+        match finder.list.key(key, finder.shown.len()) {
+            ListAct::Nothing => {}
+            ListAct::Typed => {
+                finder.moved = false;
+                finder.sort();
+            }
+            ListAct::Moved => finder.moved = true,
+            ListAct::Accept => {
+                if let Some(path) = finder.current().map(|e| e.path.clone()) {
+                    self.close_finder();
+                    self.open_path(&path, Goes::Front);
+                }
+            }
+            ListAct::Close => {
+                self.close_finder();
+                // Nothing was open behind it.
+                return self.tab.blank && !self.opener.is_loading();
+            }
+        }
+        false
+    }
+
+    /// Close the finder, remembering its files for next time.
+    fn close_finder(&mut self) {
+        if let Some(finder) = self.finder.take() {
+            let mut entries = finder.entries;
+            for e in &mut entries {
+                e.recent = None;
+            }
+            self.last_scope = finder.scope.clone();
+            self.found.insert(finder.scope, entries);
+        }
+    }
+
+    pub(super) fn draw_finder(&mut self, f: &mut Frame, area: Rect) {
+        let background = self.background;
+        let Some(finder) = &mut self.finder else {
+            return;
+        };
+        let reading = if finder.scan.is_some() { "…" } else { "" };
+        let place = match &finder.scope {
+            Scope::Library => String::new(),
+            Scope::Folder(folder) => format!(" in {}", short(folder)),
+        };
+        let frames = Frames {
+            title: format!(
+                "Find {}/{}{reading}{place}",
+                finder.shown.len(),
+                finder.entries.len()
+            ),
+            rows: usize::MAX,
+            empty: if finder.entries.is_empty() && finder.scan.is_some() {
+                "Reading folders…"
+            } else if finder.entries.is_empty() {
+                "No documents here"
+            } else {
+                "No matches"
+            },
+            foot: finder.foot.as_deref(),
+            background,
+        };
+        let (entries, shown, ranker) = (&finder.entries, &finder.shown, &mut finder.ranker);
+        let query = finder.list.query.clone();
+        finder
+            .list
+            .draw(f, area, shown.len(), frames, |row, width| {
+                let e = &entries[shown[row]];
+                let (name, folder) = ranker.hits(e, &query);
+                line(e, &name, &folder, width)
+            });
+    }
+}
+
+/// `name   folder   recent`, the matched letters lit. A folder too long for
+/// the row loses its start.
+fn line(e: &Entry, name: &[usize], folder: &[usize], width: usize) -> Line<'static> {
+    const RECENT: &str = "  recent";
+    let dim = Style::default().fg(Color::DarkGray);
+    let mut spans = Vec::new();
+    lit(&mut spans, &e.name, name, Style::default());
+    let column = (width / 2).min(48);
+    let gap = column.saturating_sub(e.name.width()).max(2);
+    spans.push(Span::raw(" ".repeat(gap)));
+    let tag = if e.recent.is_some() { RECENT } else { "" };
+    let room = width.saturating_sub(e.name.width() + gap + tag.width());
+    let mut left = e.folder.width();
+    if left <= room {
+        lit(&mut spans, &e.folder, folder, dim);
+    } else {
+        let mut cut = 0;
+        for c in e.folder.chars() {
+            if left < room.max(1) {
+                break;
+            }
+            left -= c.width().unwrap_or(0);
+            cut += 1;
+        }
+        let rest: String = e.folder.chars().skip(cut).collect();
+        let hits: Vec<usize> = folder.iter().filter_map(|h| h.checked_sub(cut)).collect();
+        spans.push(Span::styled("…", dim));
+        lit(&mut spans, &rest, &hits, dim);
+    }
+    if !tag.is_empty() {
+        spans.push(Span::styled(tag, Style::default().fg(Color::Cyan)));
+    }
+    Line::from(spans)
+}
+
+/// `text` in `style`, the characters at `hits` (sorted) in bold yellow.
+fn lit(spans: &mut Vec<Span<'static>>, text: &str, hits: &[usize], style: Style) {
+    let strong = Style::default()
+        .fg(Color::Yellow)
+        .add_modifier(Modifier::BOLD);
+    let mut run = String::new();
+    let mut run_hit = false;
+    for (i, c) in text.chars().enumerate() {
+        let hit = hits.binary_search(&i).is_ok();
+        if hit != run_hit && !run.is_empty() {
+            let style = if run_hit { strong } else { style };
+            spans.push(Span::styled(std::mem::take(&mut run), style));
+        }
+        run_hit = hit;
+        run.push(if c.is_control() { ' ' } else { c });
+    }
+    if !run.is_empty() {
+        spans.push(Span::styled(run, if run_hit { strong } else { style }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_folder_keeps_its_end() {
+        let mut e = entry(PathBuf::from("x/paper.docx"), None);
+        e.folder = "/one/two/板块/three/drafts".into();
+        e.recent = Some(std::time::SystemTime::now());
+        let text = |w| {
+            let l = line(&e, &[0], &[5, 22], w);
+            l.spans
+                .iter()
+                .map(|s| s.content.as_ref())
+                .collect::<String>()
+        };
+        let row = text(40);
+        assert!(row.width() <= 40, "{row}");
+        assert!(
+            row.contains('…') && row.ends_with("drafts  recent"),
+            "{row}"
+        );
+        assert!(text(100).contains("/one/two/板块/three/drafts  recent"));
+        let _ = (text(0), text(5));
+    }
+}

@@ -131,9 +131,8 @@ impl App {
     /// tab does not come to the front in the middle of typing.
     pub(super) fn take_loaded(&mut self) -> bool {
         self.opener.ready.extend(self.opener.receive.try_iter());
-        let typing =
-            self.cmdline.is_some() || self.picker.is_some() || self.tab.reader.mode == Mode::Prompt;
-        if typing {
+        let typing = self.cmdline.is_some() || self.tab.reader.mode == Mode::Prompt;
+        if typing || self.picker.is_some() || self.finder.is_some() {
             return false;
         }
         let mut changed = false;
@@ -167,7 +166,12 @@ impl App {
                 // The status line has one row: the first line of the reason.
                 let reason = e.to_string();
                 let reason = reason.lines().next().unwrap_or_default();
-                self.error(format!("{}: {reason}", file_name(&loaded.path)));
+                let text = format!("{}: {reason}", file_name(&loaded.path));
+                // With nothing else open, back to choosing a file.
+                if self.tab.blank && !self.opener.is_loading() {
+                    self.open_finder(self.last_scope.clone());
+                }
+                self.error(text);
             }
         }
     }
