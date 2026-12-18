@@ -33,15 +33,15 @@ crate-type = ["rlib"]
 docx-rs = { version = "0.4", default-features = false }  # "image" re-encodes every picture to PNG on load
 
 # Terminal UI
-ratatui = "0.29"
+ratatui = "0.30"
 crossterm = "0.29"
 arboard = "3.3"
 
 # Image support
-viuer = "0.7"
+viuer = "0.11"
 image = "0.25"
-zip = "2.0"
-ratatui-image = { version = "9.0", default-features = false, features = ["image-defaults", "crossterm"] }
+zip = "8.0"
+ratatui-image = { version = "10.0", default-features = false, features = ["image-defaults", "crossterm"] }
 
 tokio = { version = "1.0", features = ["rt-multi-thread", "macros", "fs"] }
 
@@ -49,18 +49,18 @@ tokio = { version = "1.0", features = ["rt-multi-thread", "macros", "fs"] }
 unicode-segmentation = "1.10"
 regex = "1.10"
 once_cell = "1.19"
-quick-xml = "0.36"
+quick-xml = "0.42"
 
 # CLI and utilities
 clap = { version = "4.4", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-base64 = "0.22"
+base64 = "0.23"
 anyhow = "1.0"
 
 # Configuration
-dirs = "5.0"
-toml = "0.9"
+dirs = "7.0"
+toml = "1.2"
 unicode-width = "0.2.0"
 terminal-colorsaurus = "1.0.3"
 
