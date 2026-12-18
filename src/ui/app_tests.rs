@@ -1066,3 +1066,35 @@ fn a_tab_stays_the_same_tab_through_links() {
     s.keys(" bb");
     assert_eq!(s.front(), "b.md");
 }
+
+#[test]
+fn the_review_sidebar_shows_whole_words() {
+    use crate::document::Comment;
+    let words = "Castellanos (2015) is not in the reference list. Add it, or cut the citation?";
+    let mut noted = crate::layout::test_util::run("text");
+    noted.meta.comments = vec![0];
+    let paragraph = crate::document::DocumentElement::Paragraph { runs: vec![noted] };
+    let mut d = doc(vec![paragraph]);
+    d.comments = vec![Comment {
+        author: "Ann".into(),
+        text: words.into(),
+        ..Comment::default()
+    }];
+    for width in 70..150 {
+        let mut s = Screen::sized(width, 20);
+        let tab = s
+            .app
+            .new_tab(d.clone(), Figures::default(), Startup::default());
+        s.app.show_in_front(tab);
+        s.keys("R");
+        s.draw();
+        // Long comments end in an ellipsis, but no line loses its last letter.
+        let all: Vec<&str> = words.split(' ').collect();
+        let shown = s.text();
+        let cut = shown
+            .split(|c: char| c.is_whitespace() || c == '│')
+            .filter(|w| w.len() > 1 && !w.contains('…') && !all.contains(w))
+            .find(|w| all.iter().any(|whole| whole.starts_with(w)));
+        assert_eq!(cut, None, "at {width}\n{shown}");
+    }
+}

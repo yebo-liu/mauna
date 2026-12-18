@@ -1054,7 +1054,7 @@ impl App {
 
     /// A key while the sidebar has focus.
     pub(super) fn sidebar_key(&mut self, key: KeyEvent) -> bool {
-        let width = self.sidebar_inner_width();
+        let width = self.sidebar_entry_width();
         let Some(s) = &mut self.tab.sidebar else {
             return false;
         };
@@ -1115,7 +1115,7 @@ impl App {
         if self.tab.sidebar.is_none() || !area.contains(ratatui::layout::Position { x, y }) {
             return false;
         }
-        let width = self.sidebar_inner_width();
+        let width = self.sidebar_entry_width();
         let Some(s) = &mut self.tab.sidebar else {
             return false;
         };
@@ -1165,14 +1165,15 @@ impl App {
         }
     }
 
-    /// Columns inside the sidebar's border.
-    fn sidebar_inner_width(&self) -> usize {
-        self.tab.sidebar_area.width.saturating_sub(2).max(1) as usize
+    /// Columns for the sidebar's entries: inside its border, after the mark
+    /// of the selected one.
+    fn sidebar_entry_width(&self) -> usize {
+        self.tab.sidebar_area.width.saturating_sub(3).max(1) as usize
     }
 
     pub(super) fn draw_sidebar(&mut self, f: &mut Frame, area: Rect) {
         self.tab.sidebar_area = area;
-        let width = self.sidebar_inner_width();
+        let width = self.sidebar_entry_width();
         let t = self.tab.layout.text_pos(self.tab.reader.cursor);
         let doc = &self.tab.document;
         let l = &self.tab.layout;

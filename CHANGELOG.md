@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The reading position, marks and folds are found again by their text, so they stay in place when the document is edited between readings
 
 ### Fixed
+- Lines in the review sidebar no longer lose their last letter
 - `]u`, `]r` and the other brackets reach an item at the very start of the document
 - A document opened by a relative path and by its full path keeps one reading position, not two
 

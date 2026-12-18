@@ -1,137 +1,182 @@
 # mauna
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-%232196F3.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
-[![Rust](https://img.shields.io/badge/rust-1.89%2B-%23D34516.svg?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Release](https://img.shields.io/github/v/release/yebo-liu/mauna?style=for-the-badge)](https://github.com/yebo-liu/mauna/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-%232196F3.svg?style=for-the-badge)](LICENSE)
+[![Rust](https://img.shields.io/badge/rust-1.89%2B-%23D34516.svg?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 
-> **For people who want to read Word documents and Markdown notes in the terminal.**
+**A quiet reader for Word documents and Markdown notes, in the terminal.**
 
-*मौन (mauna): the silence of a sage.* A quiet reader for the terminal: the page scrolls, nothing else moves, and everything a manuscript holds is a key away. Tracked changes, comments and citations that lead to your reference list and your Zotero library, with the keys of Vim and [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus).
-
-mauna was built for reading and reviewing scientific manuscripts, but it works for any Word file and for Markdown, Obsidian's notes included. It started as a fork of [bgreenwell/doxx](https://github.com/bgreenwell/doxx), the terminal viewer for Word documents, and has grown into its own reader.
-
-<div align="center">
-  <img src="assets/review.png" alt="A manuscript in Markup view: tracked insertions and deletions, a highlighted comment, citations, and the review sidebar listing comments" width="860">
-  <br><em>A manuscript in Markup view: tracked changes, citations and a commented citation, with the review sidebar (<code>R</code>) following the cursor</em>
-</div>
-
-## What it does
-
-| | |
-|---|---|
-| **The keys of Zotero Vim Plus** | mauna reads with the keys of [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus), so one set of keys works in Zotero's PDF reader and in the terminal: `j` `k` scroll, `h` `l` turn Word's pages, `]s` `]f` `]t` `]a` go to the next heading, figure, table or comment, `f` labels everything on screen, and `Space` opens the same menu (`Space f h` headings, `Space f g` captions, `Space y y` citekey, `Space /` all keys). |
-| **A reader, with a cursor when you want one** | No cursor while reading: `]a` and friends *select* a comment, citation or figure, and `Enter`, `y`, `gd`, `gz` act on it. `c` shows a cursor with Vim's motions, `v` selects text to copy, `C` and `V` jump there by label. Search, marks, a jump list (`Ctrl-o`), folds (`zc` `zM` `zR`), a `:` command line and a which-key panel; the place is remembered per document. |
-| **Lists you can type into** | Headings, captions, equations, citations, comments, notes, links, marks, jumps and grep results open in a list along the bottom of the screen. Typing filters and the document previews the entry; `Esc` stops typing, and then a letter picks a row; `Enter` goes there. |
-| **Figures, tables and equations as places** | `]f` `[f`, `]t` `[t`, `]e` `[e` move between them. In a manuscript whose figures sit in separate files, `]f` stops at the captions instead. |
-| **Review** | Tracked changes in Markup, Final or Original (`Space r r`), comments with replies, footnotes and endnotes, and a sidebar that follows the reading (`R`). `]c` `]a` `]n` move between changes, comments and notes; `Enter` shows who changed what and when. |
-| **Citations that resolve** | EndNote, Zotero and Mendeley citations are read from the document. `Enter` on a citation lists the full references, `gd` jumps to the entry in the reference list, `gr` lists everywhere the work is cited, `gx` opens the DOI, `gz` shows the work in your Zotero library and `Space y y` copies its Better BibTeX citekey. |
-| **Citations typed as text** | In a manuscript whose citation fields were flattened to text, `(Smith et al., 2020)` is still linked to its reference-list entry, and a work missing from the list is flagged (`Space z m` lists them all). |
-| **Markdown, as Obsidian shows it** | Callouts, properties, checkboxes, `[[links]]`, footnotes, pictures, coloured code and citations like `[@smith2020]`, with the same keys as Word documents. `Enter` follows a link to the next note, `Ctrl-o` comes back. See [Markdown](#markdown). |
-| **Every document at hand** | Files open in tabs, and `Space f f` finds one by parts of its name. A file changed in another program is read again where you are. |
-| **Manuscripts as they are** | Headings in custom styles based on Word's Heading styles, figure captions listed at the end, captions with or without a full stop, tables split across pages, and old `.doc` files. Long table cells wrap; in a narrow window each row becomes `Header: value` lines. |
-
-It also keeps everything mauna did: formatting, tables, equations as LaTeX, terminal images, colours, and export to Markdown, text, CSV, JSON and ANSI.
-
-## Screenshots
+*मौन (mauna): the silence of a sage.* Open a manuscript and read it: tracked changes, comments, figures and citations included, without opening Word. Open a note and follow its links to the next one. Every document has the same keys, those of Vim and of [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus).
 
 <div align="center">
-  <table>
-    <tr>
-      <td align="center" width="50%">
-        <img src="assets/leader.png" alt="The Space menu listing commands and groups">
-        <br><em><code>Space</code>: the leader menu, with groups for lists, Zotero, review and toggles</em>
-      </td>
-      <td align="center" width="50%">
-        <img src="assets/citation.png" alt="The K popup on a citation of two works, listing their full references">
-        <br><em><code>K</code> on a citation: the full references; <code>z</code> shows the work in Zotero</em>
-      </td>
-    </tr>
-    <tr>
-      <td align="center" width="50%">
-        <img src="assets/picker.png" alt="The citation list along the bottom of the screen, filtered by typing">
-        <br><em><code>Space f c</code>: every citation, filtered as you type</em>
-      </td>
-      <td align="center" width="50%">
-        <img src="assets/grep.png" alt="Grep across the document with the matches highlighted">
-        <br><em><code>Space /</code>: grep the text; the document follows the selection</em>
-      </td>
-    </tr>
-    <tr>
-      <td align="center" width="50%">
-        <img src="assets/figure.png" alt="A figure drawn in the terminal above its caption">
-        <br><em><code>Space f g</code>, <code>]f</code>: figures, drawn in the terminal with <code>--images</code></em>
-      </td>
-      <td align="center" width="50%">
-        <img src="assets/folds.png" alt="Sections folded to their headings, with line counts">
-        <br><em><code>zM</code>: fold every section to its heading</em>
-      </td>
-    </tr>
-    <tr>
-      <td align="center" colspan="2">
-        <img src="assets/help.png" alt="The cheat sheet of every key" width="50%">
-        <br><em><code>?</code>: every key on one page</em>
-      </td>
-    </tr>
-  </table>
+  <img src="assets/review.png" alt="A manuscript in mauna: the outline on the left, the text with tracked changes, a commented citation and coloured citations in the middle, and the review sidebar with a comment thread on the right" width="900">
 </div>
 
-The screenshots show [`assets/demo-manuscript.docx`](assets/demo-manuscript.docx), an invented manuscript made by [`scripts/make_demo_docx.py`](scripts/make_demo_docx.py). [`scripts/screenshot.py`](scripts/screenshot.py) drives mauna in a pseudo-terminal and renders the screen.
+## Why mauna
+
+- **It reads what a manuscript holds.** Tracked changes as markup, final or original; comment threads; footnotes; equations; figures drawn in the terminal; tables whose long cells wrap.
+- **Citations lead somewhere.** `Enter` on a citation shows the full reference, `gd` finds it in the reference list, and `gz` shows the work in your own Zotero library. Citations typed as plain text work too, and those missing from the reference list are found for you.
+- **Notes read as they do in Obsidian.** Properties, callouts, checkboxes, `[[links]]`, coloured code and `[@citekeys]`.
+- **The next document is a few letters away.** `Space f f` finds any file in your folders, the ones you use most first. Documents open in tabs, and mauna remembers your place in each.
+- **It stays out of the way.** No cursor while reading, nothing that moves by itself, nothing fetched from the web. It only reads: your files are never changed.
 
 ## Install
 
-**Homebrew** (macOS, Linux):
+**macOS and Linux**, with Homebrew:
 
 ```bash
 brew install yebo-liu/tap/mauna
 ```
 
-**Installer script** (macOS, Linux), or a ready-made binary from the [releases page](https://github.com/yebo-liu/mauna/releases):
+or with the installer script:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/yebo-liu/mauna/releases/latest/download/mauna-installer.sh | sh
 ```
 
-**From source** with Cargo (Rust 1.89 or later):
+**Windows**, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/yebo-liu/mauna/releases/latest/download/mauna-installer.ps1 | iex"
+```
+
+**From source**, with Rust 1.89 or later:
 
 ```bash
 cargo install --git https://github.com/yebo-liu/mauna --locked
 ```
 
-Coming from doxx? mauna copies your doxx settings and saved reading positions across the first time it runs.
+Ready-made binaries are on the [releases page](https://github.com/yebo-liu/mauna/releases). On Linux you also need `libxcb`, for the clipboard.
 
-On Linux you also need `libxcb` (clipboard). Optional extras:
+Two programs are used when you have them: [Zotero](https://www.zotero.org) 7 or later, to look up cited works, and [LibreOffice](https://www.libreoffice.org), to read old `.doc` files with their tables and pictures.
 
-- [Zotero](https://www.zotero.org) 7 or later, for `gz` (see [Citations](#citations)).
-- [LibreOffice](https://www.libreoffice.org), to read `.doc` files with their tables and pictures (`brew install --cask libreoffice`).
+Coming from doxx? mauna copies your settings and reading positions the first time it runs.
 
-## Quick start
+## Start reading
 
 ```bash
-mauna manuscript.docx            # one document, or a Markdown note
-mauna draft.docx reviews.docx    # each in a tab
+mauna manuscript.docx            # one document
+mauna draft.docx notes.md        # each in a tab
 mauna                            # find one by name
 ```
 
-| Try | What happens |
-|-----|--------------|
-| `j` `k`, `h` `l` | Scroll; previous and next page (`p. 8/38` in the status bar) |
-| `Space` | The menu. Wait a moment and it lists every key. |
-| `Space f h` | Pick a heading by typing part of it. |
-| `]r`, then `Enter` | Select the next citation and show its full references. `gd` jumps to the reference list, `Ctrl-o` comes back. |
-| `]a`, `]c` | Next comment, next tracked change. `R` opens the sidebar of all of them. |
-| `f` | A letter on every link, citation, comment and figure on screen; press one to open it. |
-| `]f`, `Space f g` | Next figure; every figure and table caption in a list. |
-| `zM`, `zo` | Fold every section to its heading; open the one at the top. |
-| `/word`, `n` | Search, next match. `Space f /` lists every match. |
-| `Space /` or `?` | Every key on one page. |
-| `Space f f`, `J` `K` | Find another file by typing parts of its name; it opens in a tab. Previous and next tab. |
-| `q` | Close the document (the last one quits). Next time it opens where you left it. |
+| Press | To |
+|-------|----|
+| `j` `k`, `h` `l` | Scroll, turn the page |
+| `o` | Open the outline beside the text, and choose a heading |
+| `]c` `]a` `]r` | Go to the next tracked change, comment or citation; `Enter` shows its details |
+| `f` | Put a letter on every link, citation and figure on screen; press one to open it |
+| `/` | Search |
+| `Ctrl-o` | Go back to where you were, across documents too |
+| `Space f f` | Find another file |
+| `Space` | See the menu: wait a moment and it lists every key |
+| `?` | See all the keys on one page |
+| `q` | Close. Next time the document opens where you left it |
 
-## Same keys as Zotero Vim Plus
+## Word manuscripts
 
-mauna's `vim` preset (the default) follows [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus), the plugin that gives Zotero's PDF reader Vim keys. Where the plugin has a key for a job, mauna uses it; what only mauna does (folds, the Zotero and review groups, toggles) sits on keys the plugin leaves free. Most keys take a count (`5j`, `3l`, `2]a`). `?` shows a cheat sheet.
+Documents with tracked changes open in Markup: insertions in green, deletions in red, commented text on yellow. `Space r r` switches to the final text and the original. `R` opens the review sidebar, which lists the comments, changes, citations and notes and follows your reading.
 
-### Reading (normal mode)
+<table>
+  <tr>
+    <td width="50%"><img src="assets/citation.png" alt="Enter on a citation of two works lists their full references, with keys to open the DOI, show them in Zotero or copy them"></td>
+    <td width="50%"><img src="assets/figure.png" alt="A map drawn in the terminal above its caption"></td>
+  </tr>
+  <tr>
+    <td align="center"><em><code>Enter</code> on a citation: the full references</em></td>
+    <td align="center"><em><code>]f</code>: figures in place. This terminal draws them in blocks; Kitty, iTerm2 and WezTerm draw them sharp</em></td>
+  </tr>
+</table>
+
+**Citations** made with EndNote, Zotero and Mendeley are read from the document.
+
+| Keys | Action |
+|------|--------|
+| `]r` `[r` | Select the next / previous citation |
+| `Enter` | The full references. With several works, `j`/`k` choose one, `Enter` opens its DOI, `z` shows it in Zotero, `d` jumps to its reference-list entry, `y` copies the reference |
+| `gd` | The citation's entry in the reference list (`Ctrl-o` back) |
+| `gr` | Every place the work is cited, from a citation or from its reference-list entry (with several works, any of them) |
+| `gx` | Open the cited work's DOI or link in the browser |
+| `gz` | Show the cited work in Zotero |
+| `Space y y` | Copy the Better BibTeX citekey |
+| `Space z m` | Citations whose work is missing from the reference list |
+
+`gz` asks the Zotero on your computer, so nothing leaves it. Switch on *Settings → Advanced → Allow other applications on this computer to communicate with Zotero*. Zotero citations open their own item; EndNote ones are looked up by DOI, title, or first author and year. Citekeys come from [Better BibTeX](https://retorque.re/zotero-better-bibtex/).
+
+In a manuscript whose citations were flattened to text, `(Smith et al., 2020; Jones and Lee, 2019a)` is linked to the list under a heading such as "References", and a work the list lacks is marked as not found.
+
+**Old `.doc` files** are converted in a temporary folder by LibreOffice. Without it, macOS's `textutil` is used, which keeps the text, headings and lists but not tables or pictures, and mauna says so. Set `MAUNA_SOFFICE` if `soffice` is somewhere unusual.
+
+## Markdown notes
+
+<div align="center">
+  <img src="assets/note.png" alt="An Obsidian note in mauna: closed properties, links, a citekey, a warning callout, a closed callout, checkboxes, a highlight, coloured Python and a table with a wrapped cell" width="720">
+</div>
+
+mauna reads standard Markdown with tables, footnotes and task lists, and what Obsidian adds to it:
+
+| In the file | In mauna |
+|-------------|----------|
+| Properties (front matter) | One closed line at the top; `Enter` or `zo` opens it |
+| `> [!note] Title`, `> [!tip]-` | A callout in its colour; with `-` it starts closed. `<details>` too |
+| `[[note]]`, `[[note#heading]]`, `[[note#^block]]`, `[words](other.md)` | A link: `]u` or `f`, then `Enter`. It opens in the same tab and `Ctrl-o` comes back. A link to a note that does not exist is grey |
+| `![[picture.png]]`, `![words](picture.png)`, `\|300` | The picture, no larger than it is. Pictures on the web are links: mauna fetches nothing |
+| `[@smith2020, p. 4]`, `@smith2020` | A citation: `]r`, `Enter` and `gz` ask Better BibTeX in the running Zotero for the work, `Space y y` copies the key |
+| ```` ```python ```` | Code in colour, long lines wrapped with `↪` |
+| `$x^2$`, `$$…$$` | LaTeX, as Word's equations |
+
+Notes are looked up as Obsidian does: from the vault's root (the nearest folder above with a `.obsidian`, else the git repository), then by name, the nearest first. In a vault a single line break stays a break, unless its settings ask for strict line breaks; elsewhere it joins the lines.
+
+A file that another program changes, Markdown or Word, is read again within about two seconds, and you stay where you were.
+
+## Find and switch
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/finder.png" alt="The file finder: kes let finds cover-letter.docx in Papers/Kestrel"></td>
+    <td width="50%"><img src="assets/tabs.png" alt="The list of open tabs, with the folder and the section being read in each, above it the document selected"></td>
+  </tr>
+  <tr>
+    <td align="center"><em><code>Space f f</code>: letters of the name or the folder, in any order of words</em></td>
+    <td align="center"><em><code>Space ,</code>: the open tabs, last used first, shown as you choose</em></td>
+  </tr>
+</table>
+
+| Keys | Action |
+|------|--------|
+| `Space f f`, `Space Space` | Find a file in your library folders |
+| `Space f b` | Find a file in this document's folder and below |
+| `Space ,` | The open tabs in a list, the last used first: type to filter, `Enter` goes there, `Ctrl-x` closes one, `Esc` `Esc` returns. The document above shows the one selected |
+| `Space b b` | Back to the tab used before this one |
+| `J` `K`, `Space b j` | Previous / next tab; a letter on every tab to go to one (a click works too) |
+| `Space b o` | Close the other tabs |
+| `:e paper.docx` | Open a path (`Tab` completes it); a folder opens the finder there |
+| `q`, `Space q`, `Space b d`, `:q` | Close the tab; on the last one, quit |
+| `:qa` | Quit with every tab |
+
+The finder matches as [fzf](https://github.com/junegunn/fzf) does: type letters of the name in order (`geodyn plu` finds `geodynamics-of-plumes.docx`), words in any order, or a folder's name. `'word` must match exactly, `!word` must not match, `^` and `$` mark the start and end (`.docx$`). Files you read often and lately come first: each opening counts, and counts half as much after a week. `mauna` without a file opens it, and `mauna folder` opens it on that folder.
+
+Tell it where your documents are in the [settings file](#settings):
+
+```toml
+[library]
+folders = ["~/Papers", "~/Projects"]   # searched with every folder inside
+ignore = ["old", "backup"]             # names of folders and files to leave out
+```
+
+Without `[library]` it searches the folder you started mauna in. Hidden folders, `node_modules` and `target` are left out, and so is what a `.ignore` file lists; `.gitignore` is not followed.
+
+## Keys
+
+mauna reads with the keys of [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus), the plugin that gives Zotero's PDF reader Vim keys, so one set works in both. What only mauna does sits on keys the plugin leaves free, after [LazyVim](https://www.lazyvim.org) where it has a key for the job. Most keys take a count: `5j`, `3l`, `2]a`.
+
+<div align="center">
+  <img src="assets/help.png" alt="The page of every key, opened with ?" width="720">
+  <br><em><code>?</code>: every key on one page</em>
+</div>
+
+<details>
+<summary><b>Reading</b></summary>
 
 There is no cursor while reading: the page scrolls.
 
@@ -156,33 +201,10 @@ There is no cursor while reading: the page scrolls.
 | `J` `K` | Previous / next tab |
 | `q` | Close the tab; on the last one, quit |
 
-### Files and tabs
+</details>
 
-| Keys | Action |
-|------|--------|
-| `Space f f`, `Space Space` | Find a file in your library folders |
-| `Space f b` | Find a file in this document's folder and below |
-| `Space ,` | The open tabs in a list, the last used first: type to filter, `Enter` goes there, `Ctrl-x` closes one, `Esc` `Esc` returns. The document above shows the one selected |
-| `Space b b` | Back to the tab used before this one |
-| `J` `K`, `Space b j` | Previous / next tab; a letter on every tab to go to one (a click works too) |
-| `Space b o` | Close the other tabs |
-| `:e paper.docx` | Open a path (`Tab` completes it); a folder opens the finder there |
-| `q`, `Space q`, `Space b d`, `:q` | Close the tab; on the last one, quit |
-| `:qa` | Quit with every tab |
-
-The finder matches as [fzf](https://github.com/junegunn/fzf) does: type letters of the name in order (`geodyn plu` finds `geodynamics-of-plumes.docx`), words in any order, or a folder's name. `'word` must match exactly, `!word` must not match, `^` and `$` mark the start and end (`.docx$`). Files you read often and lately come first: each opening counts, and counts half as much after a week. `mauna` without a file opens it, and `mauna folder` opens it on that folder.
-
-Tell it where your documents are in the [config file](#configuration):
-
-```toml
-[library]
-folders = ["~/Papers", "~/Projects"]   # searched with every folder inside
-ignore = ["old", "backup"]             # names of folders and files to leave out
-```
-
-Without `[library]` it searches the folder you started mauna in. Hidden folders, `node_modules` and `target` are left out, and so is what a `.ignore` file lists; `.gitignore` is not followed.
-
-### The selected item
+<details>
+<summary><b>The selected item</b></summary>
 
 `]a`, `]r`, `]f`, `]s` and the other brackets, and `f`, select what they reach; it is drawn reversed. Scrolling it off the screen or `Esc` clears it.
 
@@ -193,7 +215,10 @@ Without `[library]` it searches the folder you started mauna in. Hidden folders,
 | `gd`, `gr` | Its entry in the reference list (or a note's text); every place its work is cited |
 | `gz`, `gx` | Show the cited work in Zotero; open the link or DOI |
 
-### Cursor and selection
+</details>
+
+<details>
+<summary><b>Cursor and selection</b></summary>
 
 | Keys | Action |
 |------|--------|
@@ -205,7 +230,10 @@ Without `[library]` it searches the folder you started mauna in. Hidden folders,
 
 Yanked text goes to the system clipboard, or through the terminal (OSC 52) over SSH. The mouse wheel scrolls, a click places the cursor and a drag selects. A closed section shows its heading and `⋯ N lines`. After a prefix key such as `Space`, `g`, `z`, `[`, `m` or `d`, a short pause lists what can follow.
 
-### The `Space` menu
+</details>
+
+<details>
+<summary><b>The <code>Space</code> menu</b></summary>
 
 | Keys | Action |
 |------|--------|
@@ -222,9 +250,10 @@ Yanked text goes to the system clipboard, or through the terminal (OSC 52) over 
 | `Space b` + key | Tabs: `j` go by letter, `b` the last one, `d` close, `o` close the others |
 | `Space o`, `Space p`, `Space q` | Open the document in Word (the system's app for it), settings, close the tab |
 
-`Space y y` asks [Better BibTeX](https://retorque.re/zotero-better-bibtex/) in the running Zotero. Zotero citations name their item; EndNote, Mendeley and typed citations are matched to your library first, as `gz` does.
+</details>
 
-### Lists
+<details>
+<summary><b>Lists</b></summary>
 
 The lists (`Space f …`, `Space m`, `Space z m`, `gr`) open along the bottom of the screen on the entry nearest the reading position.
 
@@ -238,7 +267,24 @@ The lists (`Space f …`, `Space m`, `Space z m`, `gr`) open along the bottom of
 | `Esc` | Stop typing: then each row shows a letter that picks it, `j` `k` `gg` `G` move, `/` types again |
 | `Esc` again, `q`, `Ctrl-c` | Close and return to where you were |
 
-### Command line
+</details>
+
+<details>
+<summary><b>Review</b></summary>
+
+| Keys | Action |
+|------|--------|
+| `Space r r` | Markup (both sides) → Final → Original (`Space r m`, `f`, `o` choose one) |
+| `]c` `[c` (or `]h` `[h`), `]a` `[a`, `]n` `[n` | Select the next / previous tracked change, comment, note reference |
+| `Enter` | Details of the selected item: the comment thread, the change's author and date, the note |
+| `R`, `Space r n` | Review sidebar: comments, changes, citations and notes, following the reading. `Ctrl-w w` (or `Ctrl-l`) focuses it; then `j`/`k`, `Enter`, `h`/`l` for tabs, `K`, `Esc`; `Ctrl-w c` closes it |
+
+Footnotes and endnotes appear as superscript numbers and are listed at the end of the document; `gd` on a note number jumps to the note.
+
+</details>
+
+<details>
+<summary><b>The <code>:</code> command line</b></summary>
 
 `:` takes vim's commands where they make sense for reading; `Tab` completes and `Up`/`Down` recall earlier commands.
 
@@ -254,65 +300,11 @@ The lists (`Space f …`, `Space m`, `Space z m`, `gr`) open along the bottom of
 | `:e paper.docx` | Open a file in a tab |
 | `:toc`, `:help`, `:q`, `:qa` | Outline, help, close the tab, quit |
 
-## Review
+</details>
 
-Documents with tracked changes open in Markup: insertions green and underlined, deletions red and struck through, commented text on a yellow background, citations cyan and links blue. The status bar shows the mode. Colour is on unless `NO_COLOR` is set or the config says `color = false`; `Space u c` or `:set color!` switches it.
+## Settings
 
-mauna asks the terminal whether its background is light or dark and picks the fills behind text (status bar, selected entries, search matches, comments) to suit. Set `background = "light"` or `"dark"` in the config, or `:set background=light` / `Space r t` in a session, if it guesses wrong.
-
-| Keys | Action |
-|------|--------|
-| `Space r r` | Markup (both sides) → Final → Original (`Space r m`, `f`, `o` choose one) |
-| `]c` `[c` (or `]h` `[h`), `]a` `[a`, `]n` `[n` | Select the next / previous tracked change, comment, note reference |
-| `Enter` | Details of the selected item: the comment thread, the change's author and date, the note |
-| `R`, `Space r n` | Review sidebar: comments, changes, citations and notes, following the reading. `Ctrl-w w` (or `Ctrl-l`) focuses it; then `j`/`k`, `Enter`, `h`/`l` for tabs, `K`, `Esc`; `Ctrl-w c` closes it |
-
-Footnotes and endnotes appear as superscript numbers and are listed at the end of the document; `gd` on a note number jumps to the note.
-
-## Citations
-
-EndNote, Zotero and Mendeley (CSL) citations are read from the document's fields.
-
-| Keys | Action |
-|------|--------|
-| `]r` `[r` | Select the next / previous citation |
-| `Enter` | The full references. With several works, `j`/`k` choose one, `Enter` opens its DOI, `z` shows it in Zotero, `d` jumps to its reference-list entry, `y` copies the reference |
-| `gd` | The citation's entry in the reference list (`Ctrl-o` back) |
-| `gr` | Every place the work is cited, from a citation or from its reference-list entry (with several works, any of them) |
-| `gx` | Open the cited work's DOI or link in the browser |
-| `gz` | Show the cited work in Zotero |
-| `Space y y` | Copy the Better BibTeX citekey |
-| `Space z m` | Citations whose work is missing from the reference list |
-
-`gz` uses the Zotero running on your computer: Zotero 7 or later, with *Settings → Advanced → Allow other applications on this computer to communicate with Zotero* switched on. Zotero citations open their own item; EndNote citations are looked up in your library by DOI, title, or first author and year. Nothing leaves your computer.
-
-Citations typed as text work too. When the document has a reference list under a heading such as "References", `(Smith et al., 2020; Jones and Lee, 2019a)` and `Smith et al. (2020)` are linked to its entries. A work the list lacks is shown as "not found in the reference list", which makes missing and mistyped references easy to find.
-
-## Markdown
-
-`.md` and `.markdown` files open like Word documents: the same outline, folds, search, marks, lists and exports. mauna reads standard Markdown with tables, footnotes and task lists, and what Obsidian adds to it:
-
-| In the file | In mauna |
-|-------------|----------|
-| Properties (front matter) | One closed line at the top; `Enter` or `zo` opens it |
-| `> [!note] Title`, `> [!tip]-` | A callout in its colour; with `-` it starts closed. `<details>` too |
-| `[[note]]`, `[[note#heading]]`, `[[note#^block]]`, `[words](other.md)` | A link: `]u` or `f`, then `Enter`. It opens in the same tab and `Ctrl-o` comes back. A link to a note that does not exist is grey |
-| `![[picture.png]]`, `![words](picture.png)`, `\|300` | The picture, no larger than it is. Pictures on the web are links: mauna fetches nothing |
-| `[@smith2020, p. 4]`, `@smith2020` | A citation: `]r`, `Enter` and `gz` ask Better BibTeX in the running Zotero for the work, `Space y y` copies the key |
-| ```` ```python ```` | Code in colour, long lines wrapped with `↪` |
-| `$x^2$`, `$$…$$` | LaTeX, as Word's equations |
-
-Notes are looked up as Obsidian does: from the vault's root (the nearest folder above with a `.obsidian`, else the git repository), then by name, the nearest first. In a vault a single line break stays a break, unless its settings ask for strict line breaks; elsewhere it joins the lines. Dataview queries and Mermaid diagrams are shown as code. mauna does not edit.
-
-A file that another program changes, Markdown or Word, is read again within about two seconds, and you stay where you were.
-
-## Older `.doc` files
-
-Word 97-2003 `.doc` files are converted to `.docx` in a temporary folder, which is removed afterwards. mauna uses [LibreOffice](https://www.libreoffice.org) when it is installed, which keeps tables, pictures, comments, tracked changes and notes; set `MAUNA_SOFFICE` if `soffice` is somewhere unusual. Without it, macOS's built-in `textutil` is used, which keeps only the text, headings, lists and formatting, and mauna says so. A `.docx` renamed `.doc` is read directly.
-
-## Configuration
-
-Nothing is required: mauna works out of the box with the `vim` preset. A config file switches presets, remaps keys and tunes the reader.
+mauna works without any settings. To change something, make a config file here:
 
 | Platform | Path |
 |----------|------|
@@ -388,7 +380,9 @@ For single-key reading without a cursor, run `mauna config set keymap.preset def
 
 </details>
 
-## Command-line options
+mauna asks the terminal whether its background is light or dark and picks its fills to suit. If it guesses wrong, set `background`, or press `Space r t`. Colours are on unless `NO_COLOR` is set.
+
+## Command line
 
 ```bash
 mauna [OPTIONS] [FILE]...
@@ -416,26 +410,27 @@ mauna paper.docx --export json | jq '.citations'     # citations, comments, chan
 mauna paper.docx --export ansi | less -R             # coloured text in a pager
 ```
 
-## Known limitations
+## Limits
 
 - An equation on its own line inside a table cell is shown in the cell's text, as `$...$`.
 - Pictures inside table cells are not shown.
 - Captions numbered by Word list numbering, and captions not in English, are not found by `]f` and `]t`.
 - The AGU template's caption style carries an outline level, so its captions appear as headings.
+- Equations are shown as LaTeX, and Mermaid diagrams and Dataview queries as code.
 
 ## Development
 
 ```bash
 cargo build --release
 cargo test
-./scripts/check.sh            # fmt, clippy, tests, release build
-cargo run -- tests/fixtures/comprehensive.docx
+./scripts/check.sh               # format, lint, tests, release build
+./scripts/readme_shots.sh        # take the pictures above again
 ```
 
-[`FORK.md`](FORK.md) lists what mauna changed from mauna.
+The documents in the pictures are invented: [`demo-manuscript.docx`](assets/demo-manuscript.docx), made by [`make_demo_docx.py`](scripts/make_demo_docx.py), and the notes in [`demo-notes`](assets/demo-notes). See [CONTRIBUTING.md](CONTRIBUTING.md) to help, and [FORK.md](FORK.md) for what changed since doxx.
 
 ## Credits
 
-mauna grew out of [doxx](https://github.com/bgreenwell/doxx), created by [@bgreenwell](https://github.com/bgreenwell) and inspired by Charm's [Glow](https://github.com/charmbracelet/glow); thank you. mauna builds on it with [ratatui](https://ratatui.rs), [docx-rs](https://crates.io/crates/docx-rs) and [ratatui-image](https://crates.io/crates/ratatui-image), and takes its keys from [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus) and [Vim](https://www.vim.org).
+mauna began as a fork of [doxx](https://github.com/bgreenwell/doxx) by [@bgreenwell](https://github.com/bgreenwell), itself inspired by Charm's [Glow](https://github.com/charmbracelet/glow). Thank you both. It is built with [ratatui](https://ratatui.rs), [docx-rs](https://crates.io/crates/docx-rs), [comrak](https://crates.io/crates/comrak), [syntect](https://crates.io/crates/syntect), [nucleo](https://crates.io/crates/nucleo-matcher) and [ratatui-image](https://crates.io/crates/ratatui-image).
 
-MIT License; see [LICENSE](LICENSE).
+[MIT License](LICENSE).
