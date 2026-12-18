@@ -60,7 +60,24 @@ pub struct DocTab {
     pub(super) blank: bool,
     /// The place among the files named on the command line.
     pub(super) order: Option<usize>,
+    /// The documents links led here from, the last one last, and those
+    /// `Ctrl-o` came back from.
+    pub(super) older: Vec<DocTab>,
+    pub(super) newer: Vec<DocTab>,
+    /// The file as it was when it was read.
+    pub(super) stamp: Option<Stamp>,
 }
+
+/// When a file was changed, and its size.
+pub(super) type Stamp = (std::time::SystemTime, u64);
+
+pub(super) fn stamp(path: &Path) -> Option<Stamp> {
+    let m = path.metadata().ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+/// Documents a tab remembers on each side.
+const MOST_VISITED: usize = 20;
 
 /// Shared settings a layout depends on, besides its size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,10 +91,11 @@ impl DocTab {
     pub(super) fn new(
         source: Document,
         figures: Figures,
-        reader: ReaderState,
+        mut reader: ReaderState,
         review: ViewMode,
         startup: Startup,
     ) -> Self {
+        reader.folds = source.closed_at_first().collect();
         DocTab {
             outline: generate_outline(&source),
             has_changes: review::has_changes(&source),
@@ -100,6 +118,9 @@ impl DocTab {
             relayout_needed: false,
             blank: false,
             order: None,
+            older: Vec::new(),
+            newer: Vec::new(),
+            stamp: None,
         }
     }
 
@@ -228,7 +249,9 @@ pub(super) fn relocate(l: &DocLayout, mut saved: DocumentState) -> DocumentState
                 .partition_point(|b| b.element < element)
                 .min(l.blocks.len().saturating_sub(1));
             let text = texts.get(i).map_or("", String::as_str);
-            let heading = |b: &crate::layout::Block| matches!(b.kind, BlockKind::Heading(_));
+            let heading = |b: &crate::layout::Block| {
+                matches!(b.kind, BlockKind::Heading(_) | BlockKind::Fold)
+            };
             let block = place::find_among(l, near, text, heading)?;
             Some(l.blocks[block].element)
         })
@@ -323,6 +346,48 @@ impl App {
             self.before.push(old);
         }
         self.sync_layout();
+    }
+
+    /// Show `tab` in place of the one in front, which `Ctrl-o` goes back to.
+    pub(super) fn visit(&mut self, mut tab: DocTab) {
+        self.leave_tab();
+        self.save_tabs(&[&self.tab]);
+        tab.reader.scrolloff = self.tab.reader.scrolloff;
+        tab.order = self.tab.order;
+        let mut old = std::mem::replace(&mut self.tab, tab);
+        self.tab.older = std::mem::take(&mut old.older);
+        old.newer.clear();
+        self.tab.older.push(old);
+        if self.tab.older.len() > MOST_VISITED {
+            self.tab.older.remove(0);
+        }
+        self.sync_layout();
+    }
+
+    /// `Ctrl-o` and `Ctrl-i` past the ends of this document's jumps: the
+    /// document before or after it in this tab. False when there is none.
+    pub(super) fn step_visited(&mut self, back: bool) -> bool {
+        let from = match back {
+            true => &mut self.tab.older,
+            false => &mut self.tab.newer,
+        };
+        let Some(mut to) = from.pop() else {
+            return false;
+        };
+        self.leave_tab();
+        self.save_tabs(&[&self.tab]);
+        to.older = std::mem::take(&mut self.tab.older);
+        to.newer = std::mem::take(&mut self.tab.newer);
+        to.reader.scrolloff = self.tab.reader.scrolloff;
+        to.order = self.tab.order;
+        let left = std::mem::replace(&mut self.tab, to);
+        match back {
+            true => self.tab.newer.push(left),
+            false => self.tab.older.push(left),
+        }
+        self.message = Some(super::open::file_name(self.tab.path()));
+        self.sync_layout();
+        true
     }
 
     /// Put `tab` behind the one in front, by its place on the command line.

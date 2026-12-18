@@ -265,6 +265,11 @@ async fn main() -> Result<()> {
             ExportFormat::Json => {
                 export::export_document(&document, export_format)?;
             }
+            // A Markdown file is its own best Markdown.
+            ExportFormat::Markdown if document::formats::is_markdown(&file_path) => {
+                use std::io::Write;
+                std::io::stdout().write_all(&std::fs::read(&file_path)?)?;
+            }
             ExportFormat::Markdown => {
                 export::export_document(&view(&document, ViewMode::Final), export_format)?;
             }

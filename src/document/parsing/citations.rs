@@ -386,17 +386,23 @@ pub fn parse_csl(json: &str) -> (Vec<CitedItem>, Option<String>) {
 }
 
 fn csl_item(entry: &Value) -> CitedItem {
-    let data = &entry["itemData"];
-    let authors = data["author"]
-        .as_array()
-        .map(|names| names.iter().filter_map(csl_name).collect())
-        .unwrap_or_default();
     let zotero_uri = ["uris", "uri"].iter().find_map(|key| match &entry[*key] {
         Value::Array(uris) => uris.first().and_then(text_value),
         other => text_value(other),
     });
     CitedItem {
-        citekey: None,
+        zotero_uri,
+        ..csl_data(&entry["itemData"])
+    }
+}
+
+/// A work as CSL JSON describes it.
+pub(crate) fn csl_data(data: &Value) -> CitedItem {
+    let authors = data["author"]
+        .as_array()
+        .map(|names| names.iter().filter_map(csl_name).collect())
+        .unwrap_or_default();
+    CitedItem {
         authors,
         title: text_value(&data["title"]),
         year: csl_year(&data["issued"]),
@@ -407,10 +413,7 @@ fn csl_item(entry: &Value) -> CitedItem {
         doi: text_value(&data["DOI"]),
         url: text_value(&data["URL"]),
         kind: text_value(&data["type"]),
-        zotero_uri,
-        endnote_record: None,
-        endnote_db: None,
-        reference: None,
+        ..CitedItem::default()
     }
 }
 

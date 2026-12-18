@@ -7,6 +7,7 @@ mod command;
 mod draw;
 mod figures;
 mod finder;
+mod follow;
 mod listbox;
 mod noninteractive;
 mod open;
@@ -53,6 +54,10 @@ use finder::{Finder, Scope};
 use open::{Goes, Opener};
 use tab::{DocTab, Look};
 
+/// The file in front is looked at this often, to read it again when it
+/// changed.
+const LOOK_EVERY: Duration = Duration::from_millis(900);
+
 /// Length of an animated page move.
 const ANIMATION: Duration = Duration::from_millis(100);
 
@@ -76,6 +81,8 @@ struct Startup {
     search: Option<String>,
     page: Option<usize>,
     outline: bool,
+    /// The heading or block a link named.
+    place: Option<String>,
 }
 
 pub struct App {
@@ -99,6 +106,9 @@ pub struct App {
     image_options: ImageOptions,
     /// How the terminal draws pictures, once asked.
     graphics: Option<ratatui_image::picker::Picker>,
+    /// When the file in front was last looked at, and a change seen then.
+    looked_at: Instant,
+    changed: Option<tab::Stamp>,
     /// Something else may have written on the screen: draw it all again.
     repaint: bool,
     /// A leader-menu list (`Space f h`, ...).
@@ -170,6 +180,8 @@ impl App {
             scrolloff,
             image_options: cli.image_options(),
             graphics: None,
+            looked_at: Instant::now(),
+            changed: None,
             repaint: false,
             picker: None,
             finder: None,
@@ -284,8 +296,9 @@ impl App {
     fn apply_startup(&mut self, s: Startup) {
         let saved = s.saved.map(|saved| self.tab.relocated(saved));
         if let Some(saved) = &saved {
-            if !saved.folds.is_empty() {
-                self.tab.reader.folds = saved.folds.iter().copied().collect();
+            let folds = saved.folds.iter().copied().collect();
+            if self.tab.reader.folds != folds {
+                self.tab.reader.folds = folds;
                 let text = Rect::new(0, 0, self.tab.layout_key.0, self.tab.layout_key.1);
                 self.tab.layout = self.build_layout(text);
                 self.tab.figures.fit(&self.tab.layout, text.height);
@@ -346,6 +359,9 @@ impl App {
         }
         if s.outline {
             self.open_outline();
+        }
+        if let Some(place) = s.place {
+            self.goto_place(&place, false);
         }
     }
 
@@ -483,7 +499,20 @@ impl App {
                     }
                     Feed::Command(cmd) => {
                         self.pending.clear();
-                        self.tab.reader.apply(&self.tab.layout, cmd)
+                        let outcome = self.tab.reader.apply(&self.tab.layout, cmd);
+                        // At the end of this document's jumps, or in one with
+                        // no text to jump in: on to the next document.
+                        let ended =
+                            matches!(outcome, Outcome::Message(_)) || self.tab.layout.is_empty();
+                        let back = match cmd {
+                            Command::JumpOlder { .. } if ended => Some(true),
+                            Command::JumpNewer { .. } if ended => Some(false),
+                            _ => None,
+                        };
+                        match back {
+                            Some(back) if self.step_visited(back) => Outcome::None,
+                            _ => outcome,
+                        }
                     }
                     Feed::Ignored => {
                         self.pending.clear();
@@ -846,9 +875,11 @@ impl App {
             search: cli.search.clone(),
             page: cli.page,
             outline: cli.outline,
+            place: None,
         };
         self.message = crate::document::convert::notice(Path::new(&document.metadata.file_path));
-        let tab = self.new_tab(document, figures, startup);
+        let mut tab = self.new_tab(document, figures, startup);
+        tab.stamp = tab::stamp(tab.path());
         self.show_in_front(tab);
         for text in failed {
             self.also_error(text.clone());
@@ -862,6 +893,7 @@ impl App {
     fn tick(&mut self) -> bool {
         let loaded = self.take_loaded();
         self.repaint |= loaded;
+        self.look_at_file();
         loaded | self.tick_finder()
     }
 
@@ -971,7 +1003,11 @@ fn run_app<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()> 
         let wait = if app.tab.anim.is_some() {
             Duration::from_millis(16)
         } else {
-            let look_in = app.busy().then_some(Duration::from_millis(30));
+            let look_in = Some(match app.busy() {
+                true => Duration::from_millis(30),
+                // To see when the file changes.
+                false => LOOK_EVERY,
+            });
             [app.hint_wait(), app.y_wait(), look_in]
                 .into_iter()
                 .flatten()

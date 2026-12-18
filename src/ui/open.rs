@@ -8,23 +8,32 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use anyhow::Result;
 
 use super::figures::{self, Figures};
-use super::tab::DocTab;
+use super::tab::{self, DocTab, Stamp};
 use super::{App, Startup};
 use crate::document::{self, Document, ImageOptions};
 use crate::reader::Mode;
 
 /// Where a document goes when it has loaded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Goes {
     /// In a new tab, in front.
     Front,
     /// Behind the tab in front: the nth file on the command line.
     Behind(usize),
+    /// Where a link in document `from` was followed, at this place.
+    Here {
+        from: PathBuf,
+        place: Option<String>,
+    },
+    /// In place of its older self.
+    Again,
 }
 
 /// A file that has loaded, or failed to.
 struct Loaded {
     path: PathBuf,
+    /// The file as it was just before it was read.
+    stamp: Option<Stamp>,
     result: Result<(Document, Figures)>,
 }
 
@@ -82,15 +91,22 @@ impl App {
             }
             return;
         }
+        self.load(&path, goes);
+    }
+
+    /// Load `path` (from the root), whether or not a tab has it.
+    pub(super) fn load(&mut self, path: &Path, goes: Goes) {
+        let path = path.to_path_buf();
         if !path.exists() {
             return self.cannot_open(format!("File not found: {}", path.display()));
         }
-        if goes == Goes::Front {
+        let seen = matches!(goes, Goes::Front | Goes::Here { .. });
+        if seen {
             self.message = Some(format!("Opening {}…", file_name(&path)));
             self.message_is_error = false;
         }
         if let Some((_, to)) = self.opener.loading.iter_mut().find(|(p, _)| *p == path) {
-            if goes == Goes::Front {
+            if seen {
                 *to = goes;
             }
             return;
@@ -104,6 +120,7 @@ impl App {
         let send = self.opener.send.clone();
         self.opener.loading.push((path.clone(), goes));
         std::thread::spawn(move || {
+            let stamp = tab::stamp(&path);
             let load = || {
                 let document = document::load_document(&path, options)?;
                 let figures = match graphics {
@@ -115,7 +132,11 @@ impl App {
             // A panic in a parser must not leave the file loading for ever.
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(load))
                 .unwrap_or_else(|_| Err(anyhow::anyhow!("mauna could not read this file")));
-            let _ = send.send(Loaded { path, result });
+            let _ = send.send(Loaded {
+                path,
+                stamp,
+                result,
+            });
         });
     }
 
@@ -156,12 +177,34 @@ impl App {
                     .clone()
                     .or_else(|| document::convert::notice(&loaded.path));
                 // A file that loads behind leaves an error where it is.
-                if goes == Goes::Front || (notice.is_some() && !self.message_is_error) {
+                let shown = matches!(goes, Goes::Front | Goes::Here { .. });
+                if shown || (notice.is_some() && !self.message_is_error) {
                     self.message = notice;
                     self.message_is_error = false;
                 }
-                let mut tab = self.new_tab(document, figures, Startup::default());
+                let place = match &goes {
+                    Goes::Here { place, .. } => place.clone(),
+                    _ => None,
+                };
+                let mut startup = Startup {
+                    place,
+                    ..Startup::default()
+                };
+                if goes == Goes::Again {
+                    if absolute(self.tab.path()) != loaded.path {
+                        // Looked at again when it is next in front.
+                        return;
+                    }
+                    // Where the reader is, rather than what was last saved.
+                    startup.saved = self.tab.saved_state(&self.cmd_history);
+                }
+                let mut tab = self.new_tab(document, figures, startup);
+                tab.stamp = loaded.stamp;
                 match goes {
+                    Goes::Again => self.show_again(tab),
+                    Goes::Here { from, .. } if self.tab.path() == from => self.visit(tab),
+                    // Another tab came to the front meanwhile.
+                    Goes::Here { .. } => self.show_in_front(tab),
                     Goes::Front => self.show_in_front(tab),
                     Goes::Behind(n) => {
                         tab.order = Some(n);
@@ -177,6 +220,11 @@ impl App {
                 // The status line has one row: the first line of the reason.
                 let reason = e.to_string();
                 let reason = reason.lines().next().unwrap_or_default();
+                if goes == Goes::Again {
+                    // The text read before stays, until the file changes again.
+                    self.tab.stamp = loaded.stamp.or(self.tab.stamp);
+                    return self.also_error(format!("Could not read it again: {reason}"));
+                }
                 self.cannot_open(format!("{}: {reason}", file_name(&loaded.path)));
             }
         }
@@ -193,10 +241,10 @@ impl App {
 
     /// A tab for `document`, at the place saved for it.
     pub(super) fn new_tab(&self, document: Document, figures: Figures, startup: Startup) -> DocTab {
-        let saved = self
-            .restore
-            .then(|| self.load_state(Path::new(&document.metadata.file_path)))
-            .flatten();
+        let path = Path::new(&document.metadata.file_path);
+        let saved = startup
+            .saved
+            .or_else(|| self.restore.then(|| self.load_state(path)).flatten());
         DocTab::new(
             document,
             figures,

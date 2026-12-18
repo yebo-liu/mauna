@@ -271,6 +271,16 @@ impl App {
             return;
         };
         let items = doc.citations[a.id].items.clone();
+        // Markdown cites by the key itself.
+        let written: Vec<&str> = items.iter().filter_map(|i| i.citekey.as_deref()).collect();
+        if !written.is_empty() {
+            let text = written.join(",");
+            self.message = Some(match self.copy(&text) {
+                Ok(()) => format!("Copied {text}"),
+                Err(e) => e,
+            });
+            return;
+        }
         let mut keys = Vec::new();
         for item in &items {
             match crate::zotero::item_key(item) {
@@ -545,7 +555,12 @@ impl App {
         use crate::document::view::{view, with_notes, ViewMode};
         let final_text = view(&self.tab.source, ViewMode::Final);
         let with_notes = with_notes(final_text.clone());
+        let markdown = crate::document::formats::is_markdown(self.tab.path());
         let text = match ext.as_str() {
+            // A Markdown file is its own best Markdown.
+            "md" | "markdown" if markdown => {
+                std::fs::read_to_string(self.tab.path()).map_err(|e| e.to_string())
+            }
             "md" | "markdown" => Ok(format_as_markdown(&final_text)),
             "json" => serde_json::to_string_pretty(&self.tab.source).map_err(|e| e.to_string()),
             "csv" => Ok(format_as_csv(&with_notes)),

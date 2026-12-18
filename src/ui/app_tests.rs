@@ -521,3 +521,217 @@ fn marks_stay_on_changed_text_in_another_review_mode() {
     s.draw();
     assert_eq!(s.app.tab.relocated(saved).marks[&'a'], at);
 }
+
+impl Folder {
+    fn note(&self, name: &str, text: &str) -> PathBuf {
+        let path = self.0.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+}
+
+impl Screen {
+    fn reading(path: &std::path::Path) -> Self {
+        let mut s = Self::new();
+        s.app.open_path(path, Goes::Front);
+        s.settle();
+        s
+    }
+
+    fn ctrl(&mut self, c: char) {
+        let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+        self.app.handle_event(Event::Key(key));
+        self.draw();
+    }
+
+    /// Let mauna look at the file twice, as it does within two seconds.
+    fn look_twice(&mut self) {
+        for _ in 0..2 {
+            self.app.looked_at = Instant::now() - super::LOOK_EVERY;
+            self.app.tick();
+        }
+        self.settle();
+    }
+}
+
+#[test]
+fn links_lead_from_note_to_note_and_back() {
+    let dir = Folder::new("follow");
+    let lines: String = (0..40).map(|i| format!("line {i}\n\n")).collect();
+    let a = dir.note(
+        "a.md",
+        &format!("# A\n\n{lines}[[b#Second part]]\n\n{lines}"),
+    );
+    dir.note(
+        "b.md",
+        &format!("# B\n\n{lines}## Second part\n\n[[a]] [[gone]]\n\n{lines}"),
+    );
+    let mut s = Screen::reading(&a);
+    s.keys("]u");
+    let place = (s.app.tab.reader.top, s.app.tab.reader.cursor);
+    assert!(place.0 > 10);
+    s.keys("\r");
+    s.settle();
+    assert_eq!((s.front(), s.app.tab_count()), ("b.md".into(), 1));
+    assert!(s.rows()[..8].iter().any(|r| r.contains("Second part")));
+    // A link to nothing says so.
+    s.keys("]u]u\r");
+    assert_eq!(s.app.message.as_deref(), Some("No such file: gone"));
+    // First through this note's own jumps, then to the note before.
+    s.keys("gg");
+    s.ctrl('o');
+    assert_eq!(s.front(), "b.md");
+    for _ in 0..4 {
+        if s.front() == "b.md" {
+            s.ctrl('o');
+        }
+    }
+    assert_eq!(s.front(), "a.md");
+    assert_eq!((s.app.tab.reader.top, s.app.tab.reader.cursor), place);
+    for _ in 0..4 {
+        if s.front() == "a.md" {
+            s.ctrl('i');
+        }
+    }
+    assert_eq!(s.front(), "b.md");
+    // Round and round, the tab keeps only so many.
+    for _ in 0..60 {
+        s.keys("gg]u\r");
+        s.settle();
+    }
+    assert!(s.app.tab.older.len() <= 20);
+}
+
+#[test]
+fn a_link_opens_here_though_another_tab_has_the_file() {
+    let dir = Folder::new("follow_here");
+    let a = dir.note("a.md", "[[b]]");
+    let b = dir.note("b.md", "text of b");
+    let mut s = Screen::reading(&a);
+    s.app.open_path(&b, Goes::Front);
+    s.settle();
+    s.keys("J]u\r");
+    s.settle();
+    assert_eq!(s.app.tab_names(), ["b.md", "b.md"]);
+    s.ctrl('o');
+    assert_eq!(s.app.tab_names(), ["a.md", "b.md"]);
+}
+
+#[test]
+fn links_within_a_note() {
+    let dir = Folder::new("follow_within");
+    let lines: String = (0..40).map(|i| format!("line {i}\n\n")).collect();
+    let text = format!("[[#Far part]] [x](#far-part) [[#^here]] [[#none]]\n\n{lines}# Far part\n\n- a\n- marked ^here\n\n{lines}");
+    let mut s = Screen::reading(&dir.note("a.md", &text));
+    let heading = |s: &Screen| s.rows()[..8].iter().any(|r| r.contains("Far part"));
+    for link in 1..=2 {
+        s.keys(&format!("gg{link}]u\r"));
+        assert!(heading(&s), "{}", s.text());
+        s.ctrl('o');
+        assert!(s.app.tab.reader.top < 3);
+    }
+    s.keys("gg3]u\r");
+    let l = &s.app.tab.layout;
+    let at = l.text_pos(s.app.tab.reader.cursor).block;
+    assert_eq!(l.blocks[at].text, "marked");
+    s.keys("gg4]u\r");
+    assert!(s.app.message.as_deref().unwrap().contains("none"));
+}
+
+#[test]
+fn an_empty_note_can_be_left_again() {
+    let dir = Folder::new("follow_empty");
+    let a = dir.note("a.md", "[[b]]");
+    dir.note("b.md", "");
+    let mut s = Screen::reading(&a);
+    s.keys("]u\r");
+    s.settle();
+    assert_eq!(s.front(), "b.md");
+    s.ctrl('o');
+    assert_eq!(s.front(), "a.md");
+}
+
+#[test]
+fn a_changed_file_is_read_again_in_place() {
+    let dir = Folder::new("reload");
+    let body: String = (0..60).map(|i| format!("line {i}\n\n")).collect();
+    let rest = format!("# One\n\n{body}# Two\n\n{body}");
+    let path = dir.note("a.md", &rest);
+    let mut s = Screen::reading(&path);
+    s.keys("40jmajjj");
+    let top = |s: &Screen| s.rows()[0].trim_end_matches([' ', '█', '║']).to_string();
+    let before = top(&s);
+    s.app.tab.reader.folds.insert(61);
+    s.app.tab.reader.refold = true;
+    s.draw();
+    dir.note("a.md", &format!("New first\n\nNew second\n\n{rest}"));
+    s.look_twice();
+    assert_eq!(top(&s), before);
+    assert!(s.app.message.as_deref().unwrap().starts_with("Reloaded"));
+    assert!(
+        s.app.tab.reader.folds.contains(&63),
+        "{:?}",
+        s.app.tab.reader.folds
+    );
+    s.keys("gg`a");
+    let l = &s.app.tab.layout;
+    let mark = l.text_pos(s.app.tab.reader.cursor).block;
+    assert!(l.blocks[mark].text.starts_with("line"));
+    // Gone for a moment, then back as it was: nothing to do.
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    s.look_twice();
+    assert!(!s.app.message_is_error);
+    std::fs::write(&path, text).unwrap();
+    s.look_twice();
+    assert_eq!(s.app.tab.source.elements.len(), 124);
+}
+
+#[test]
+fn a_file_that_became_unreadable_keeps_its_text() {
+    let dir = Folder::new("reload_bad");
+    let path = dir.word("a.docx");
+    let mut s = Screen::reading(&path);
+    let text = s.rows()[0].clone();
+    std::fs::write(&path, b"half a file").unwrap();
+    s.look_twice();
+    assert!(s.app.message_is_error);
+    assert_eq!(s.rows()[0], text);
+    s.keys("j");
+    s.look_twice();
+    assert!(s.app.message.is_none(), "said once");
+    dir.word("a.docx");
+    s.look_twice();
+    assert!(s.app.message.as_deref().unwrap().starts_with("Reloaded"));
+}
+
+#[test]
+fn properties_and_callouts_open() {
+    let dir = Folder::new("folds");
+    let text = "---\ntitle: T\n---\n\n> [!note]- Closed\n> inside\n\nend";
+    let mut s = Screen::reading(&dir.note("a.md", text));
+    assert!(s.rows()[0].contains("▸ Properties"), "{}", s.text());
+    assert!(!s.text().contains("inside"));
+    s.keys("\r");
+    assert!(s.text().contains("title: T"), "{}", s.text());
+    s.keys("zR");
+    assert!(s.text().contains("inside"));
+    // What was opened stays open next time.
+    let saved = s.app.tab.saved_state(&[]).unwrap();
+    assert!(saved.folds.is_empty());
+    assert!(s.app.tab.relocated(saved).folds.is_empty());
+}
+
+#[test]
+fn a_word_link_to_a_file_opens_here() {
+    let dir = Folder::new("word_link");
+    let a = dir.word("a.docx");
+    dir.word("sub/b c.docx");
+    let mut s = Screen::reading(&a);
+    s.app.follow("sub/b%20c.docx");
+    s.settle();
+    assert_eq!(s.front(), "b c.docx");
+    s.app.follow("nothing.docx");
+    assert!(s.app.message.as_deref().unwrap().contains("No such file"));
+}

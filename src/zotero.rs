@@ -52,6 +52,10 @@ fn item_path(uri: &str) -> Option<String> {
 /// `Ok(None)` when the library has no such work. `Err` when Zotero does not
 /// answer.
 pub fn find(item: &CitedItem) -> Result<Option<String>, String> {
+    if let (Some(key), None) = (&item.citekey, &item.zotero_uri) {
+        let found = by_citekey(key)?.and_then(|i| i.zotero_uri);
+        return Ok(found.as_deref().and_then(select_url_from_uri));
+    }
     // A Zotero citation names its item; it is ours if the library has the key.
     if let Some(uri) = &item.zotero_uri {
         if let Some(path) = item_path(uri) {
@@ -260,6 +264,45 @@ pub fn citekeys(keys: &[String]) -> Result<Vec<String>, String> {
     Ok(found)
 }
 
+/// The work with this Better BibTeX citekey, as Zotero describes it, or
+/// `Ok(None)` when no library has it.
+pub fn by_citekey(key: &str) -> Result<Option<CitedItem>, String> {
+    let body = serde_json::json!({
+        "jsonrpc": "2.0",
+        "method": "item.search",
+        "params": [key],
+        "id": 1,
+    });
+    let (status, answer) = request("POST", "/better-bibtex/json-rpc", Some(&body.to_string()))?;
+    match status {
+        200 => item_with_citekey(&answer, key),
+        404 => Err("Better BibTeX is not installed in Zotero".into()),
+        s => Err(format!("Better BibTeX answered {s}")),
+    }
+}
+
+/// The result of a Better BibTeX search that has exactly this citekey.
+fn item_with_citekey(body: &str, key: &str) -> Result<Option<CitedItem>, String> {
+    let v: Value = serde_json::from_str(body).map_err(|_| "Better BibTeX sent an odd answer")?;
+    if let Some(e) = v.get("error") {
+        let message = e.get("message").and_then(Value::as_str).unwrap_or("error");
+        return Err(format!("Better BibTeX: {message}"));
+    }
+    let results = v["result"]
+        .as_array()
+        .ok_or("Better BibTeX sent an odd answer")?;
+    let has_key = |r: &&Value| {
+        [&r["citekey"], &r["citation-key"]]
+            .iter()
+            .any(|k| k.as_str() == Some(key))
+    };
+    Ok(results.iter().find(has_key).map(|r| CitedItem {
+        citekey: Some(key.to_string()),
+        zotero_uri: r["id"].as_str().map(str::to_string),
+        ..crate::document::parsing::citations::csl_data(r)
+    }))
+}
+
 /// The citekey an item's JSON keeps: `citationKey`, else a
 /// `Citation Key: …` line in Extra.
 fn stored_citekey(body: &str) -> Option<String> {
@@ -354,6 +397,24 @@ fn dechunk(mut body: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_search_answers_with_the_exact_citekey() {
+        let body = r#"{"jsonrpc":"2.0","result":[
+            {"id":"http://zotero.org/users/1/items/AAAA","citekey":"smith2020b","title":"Other"},
+            {"id":"http://zotero.org/users/1/items/BBBB","citation-key":"smith2020",
+             "title":"Dunes","author":[{"family":"Smith","given":"J."}],
+             "issued":{"date-parts":[["2020",2]]},"DOI":"10.1/x"}]}"#;
+        let item = item_with_citekey(body, "smith2020").unwrap().unwrap();
+        assert_eq!(item.title.as_deref(), Some("Dunes"));
+        assert_eq!(item.authors, ["Smith, J."]);
+        assert_eq!(item.year.as_deref(), Some("2020"));
+        assert!(item.zotero_uri.unwrap().ends_with("BBBB"));
+        assert!(item_with_citekey(body, "smith").unwrap().is_none());
+        let error = r#"{"error":{"message":"no"}}"#;
+        assert!(item_with_citekey(error, "x").is_err());
+        assert!(item_with_citekey("", "x").is_err());
+    }
 
     #[test]
     fn citekeys_are_asked_of_better_bibtex() {

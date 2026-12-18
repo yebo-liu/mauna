@@ -116,9 +116,7 @@ impl Vault {
         }
         let target = match target.strip_prefix("file://") {
             Some(path) => path,
-            None if SCHEME.is_match(target) || target.starts_with("//") => {
-                return target.to_string()
-            }
+            None if is_address(target) => return target.to_string(),
             None => target,
         };
         // A `#` in a name is written %23: split first.
@@ -138,6 +136,11 @@ impl Vault {
         }
         self.find(name)
     }
+}
+
+/// An address for another program: `https://…`, `mailto:…`, `zotero://…`.
+pub fn is_address(target: &str) -> bool {
+    SCHEME.is_match(target) || target.starts_with("//")
 }
 
 /// `name` and `#place`, if any.

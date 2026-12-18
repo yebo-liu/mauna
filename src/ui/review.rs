@@ -410,6 +410,9 @@ pub fn reference(item: &CitedItem) -> String {
     if let Some(r) = &item.reference {
         return r.clone();
     }
+    if let (Some(key), None, true) = (&item.citekey, &item.title, item.authors.is_empty()) {
+        return format!("@{key}");
+    }
     let mut s = String::new();
     let n = item.authors.len();
     let authors = match n {
@@ -785,6 +788,7 @@ impl App {
             Command::Popup => {
                 let t = self.tab.layout.text_pos(self.tab.reader.cursor);
                 let anchors = review::at(&self.tab.layout, t);
+                self.look_up_citekeys(&anchors);
                 match popup(&self.tab.document, &self.tab.layout, &anchors) {
                     Some(p) => self.tab.popup = Some(p),
                     None => self.message = Some("Nothing to show here".into()),
@@ -794,6 +798,7 @@ impl App {
                 let t = self.tab.layout.text_pos(self.tab.reader.cursor);
                 let anchors = review::at(&self.tab.layout, t);
                 // A citation of several works that can be opened: choose one.
+                self.look_up_citekeys(&anchors);
                 let choice = anchors.iter().find(|a| {
                     a.kind == AnchorKind::Link
                         || (a.kind == AnchorKind::Citation
@@ -811,13 +816,7 @@ impl App {
                     return;
                 }
                 match open_target(&self.tab.document, &self.tab.layout, &anchors) {
-                    Some(url) if url.starts_with('#') => {
-                        self.message = Some(format!("Link inside the document: {url}"))
-                    }
-                    Some(url) => match open_external(&url) {
-                        Ok(()) => self.message = Some(format!("Opening {url}")),
-                        Err(e) => self.error(e),
-                    },
+                    Some(link) => self.follow(&link),
                     None => self.message = Some("No link here".into()),
                 }
             }
@@ -837,6 +836,18 @@ impl App {
     /// details, anything else comes to the top of the screen.
     fn activate(&mut self) {
         let Some((sel, _)) = self.tab.reader.selected(&self.tab.layout) else {
+            // A closed callout or the properties at the top open.
+            let l = &self.tab.layout;
+            let here = l.text_pos(self.tab.reader.cursor).block;
+            let fold = l.blocks.get(here).filter(|b| {
+                b.kind == crate::layout::BlockKind::Fold
+                    && self.tab.reader.folds.contains(&b.element)
+            });
+            if fold.is_some() {
+                let open = Command::Fold(crate::vim::Fold::Open);
+                self.tab.reader.apply(&self.tab.layout, open);
+                return;
+            }
             self.message = Some("Nothing selected: ]a ]r ]f ]s or f select something".into());
             return;
         };

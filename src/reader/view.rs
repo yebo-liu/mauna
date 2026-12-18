@@ -666,7 +666,27 @@ impl ReaderState {
     /// the hidden cursor and the view follows.
     fn normal_move(&mut self, l: &DocLayout, motion: Motion, count: Option<usize>) -> Outcome {
         match motion {
-            Motion::Review { kind, .. } => {
+            Motion::Review { kind, forward } => {
+                let start = TextPos::default();
+                let count = match count.unwrap_or(1) {
+                    // Nothing comes before an item that starts the document,
+                    // so it is not "next" from there: it counts here.
+                    n if self.selection.is_none()
+                        && self.top == 0
+                        && forward
+                        && l.text_pos(self.cursor) == start
+                        && review::next(l, TextPos { block: 0, ch: 1 }, kind, false, 1)
+                            == Some(start) =>
+                    {
+                        if n == 1 {
+                            self.goto_text(l, start, true);
+                            self.select_here(l, Target::Review(kind));
+                            return Outcome::None;
+                        }
+                        Some(n - 1)
+                    }
+                    n => Some(n),
+                };
                 // With nothing selected, look from the top of the screen, not
                 // from the parked cursor below the margin.
                 if self.selection.is_none() && self.top > 0 {
