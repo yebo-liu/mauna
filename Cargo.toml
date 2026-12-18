@@ -6,7 +6,6 @@ rust-version = "1.88"
 description = "A quiet reader for Word documents in the terminal, with the keys of Vim and Zotero Vim Plus"
 license = "MIT"
 repository = "https://github.com/yebo-liu/mauna"
-homepage = "https://github.com/yebo-liu/mauna"
 documentation = "https://github.com/yebo-liu/mauna#readme"
 readme = "README.md"
 authors = ["Yebo Liu", "Brandon Greenwell <greenwell.brandon@gmail.com>"]
