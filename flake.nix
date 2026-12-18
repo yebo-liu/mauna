@@ -24,7 +24,12 @@
         };
 
         # Define the package
-        mauna = pkgs.rustPlatform.buildRustPackage rec {
+        # (with that toolchain: nixpkgs' own Rust is older than comrak needs)
+        rustPlatform = pkgs.makeRustPlatform {
+          cargo = rustToolchain;
+          rustc = rustToolchain;
+        };
+        mauna = rustPlatform.buildRustPackage rec {
           pname = "mauna";
           version = "0.1.2";
 
