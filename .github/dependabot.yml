@@ -1,59 +1,27 @@
 # GitHub Dependabot configuration for mauna
 # See: https://docs.github.com/en/code-security/dependabot
 #
-# Re-enabled 2026-07-08 - the project has multiple tagged releases now,
-# so automated dependency PRs are worth the noise.
+# One pull request a month, on the 1st, with every update in it: Rust
+# crates and GitHub Actions, major versions included. If one update breaks
+# the build, comment "@dependabot ignore <name> major version" on the pull
+# request, or fix it on its branch.
 
 version: 2
+
+multi-ecosystem-groups:
+  monthly:
+    schedule:
+      interval: "monthly"
+      time: "09:00"
+      timezone: "UTC"
+
 updates:
-  # Rust dependencies
   - package-ecosystem: "cargo"
     directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-      timezone: "UTC"
-    open-pull-requests-limit: 3
-    reviewers:
-      - "bgreenwell"
-    assignees:
-      - "bgreenwell"
-    commit-message:
-      prefix: "deps"
-      include: "scope"
-    labels:
-      - "dependencies"
-      - "rust"
-    # Group minor/patch updates to reduce PR noise. Majors are deliberately
-    # NOT grouped: bundling a breaking change in with 19 safe ones means one
-    # bad major (e.g. ratatui-image 8->10 needing a new system dependency,
-    # see yebo-liu/mauna#82) blocks the whole group instead of just itself.
-    # Ungrouped majors fall through to their own individual PRs instead.
-    groups:
-      rust-dependencies:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
-    
-  # GitHub Actions
+    patterns: ["*"]
+    multi-ecosystem-group: "monthly"
+
   - package-ecosystem: "github-actions"
     directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-      timezone: "UTC"
-    open-pull-requests-limit: 2
-    reviewers:
-      - "bgreenwell"
-    assignees:
-      - "bgreenwell"
-    commit-message:
-      prefix: "ci"
-      include: "scope"
-    labels:
-      - "dependencies"
-      - "github-actions"
+    patterns: ["*"]
+    multi-ecosystem-group: "monthly"
