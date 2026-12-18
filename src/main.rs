@@ -15,6 +15,7 @@ mod finder;
 pub mod image_extractor;
 mod keymap;
 mod layout;
+mod piped;
 mod reader;
 mod state;
 pub mod terminal_image;
@@ -35,9 +36,14 @@ mod zotero;
     subcommand_precedence_over_arg = true
 )]
 struct Cli {
-    /// Documents to open, each in a tab (.docx, .doc, .md), or a folder to find one in
+    /// Documents to open, each in a tab (.docx, .doc, .md), a folder to find one in, or - to
+    /// read one from a pipe
     #[arg(value_name = "FILE")]
     files: Vec<PathBuf>,
+
+    /// What to call the document read from a pipe
+    #[arg(long, value_name = "TITLE", default_value = "piped")]
+    name: String,
 
     /// Start with the outline open
     #[arg(short, long)]
@@ -172,6 +178,20 @@ async fn main() -> Result<()> {
 
     let cfg = config::Config::load()?;
 
+    if let Some(dash) = cli.files.iter().position(|f| f.as_os_str() == "-") {
+        cli.files[dash] = piped::read(&cli.name)?;
+        if cli.export.is_none() && cli.extract_images.is_none() {
+            piped::keys_from_terminal()?;
+        }
+        let result = open(cli, cfg).await;
+        image_extractor::remove_run_dir();
+        return result;
+    }
+    open(cli, cfg).await
+}
+
+/// Show what the command line names, or export it.
+async fn open(mut cli: Cli, cfg: config::Config) -> Result<()> {
     // `wodu` alone and `wodu folder` open the file finder.
     let folder = match &cli.files[..] {
         [] => Some(None),

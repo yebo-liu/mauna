@@ -73,6 +73,14 @@ wodu                            # find one by name
 | `?` | See all the keys on one page |
 | `q` | Close. Next time the document opens where you left it |
 
+**Answers from AI agents.** They write Markdown, often more of it than is pleasant to read as it scrolls by. Pipe it in and read it as a document, with an outline, folds, search and tables that fit the window:
+
+```bash
+claude -p "Explain how this project is organised" | wodu - --name "How it is organised"
+```
+
+`-` reads from a pipe, Word documents too. `--search TERM` opens at a place in the text. If an agent writes to a file instead, open that: wodu reads it again whenever it changes, and stays where you are.
+
 ## Word manuscripts
 
 <div align="center">
@@ -396,6 +404,7 @@ wodu [OPTIONS] [FILE]...
 |--------|-------------|
 | `-o, --outline` | Start with the outline open |
 | `-p, --page <PAGE>` | Start at a page |
+| `--name <TITLE>` | What to call the document read from a pipe (`wodu -`) |
 | `-s, --search <TERM>` | Search and highlight a term at start |
 | `-r, --restore-position` | Reopen at the last position even if `restore_position = false` |
 | `--color` | Colour on, whatever the config or `NO_COLOR` says |

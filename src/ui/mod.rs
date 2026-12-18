@@ -775,7 +775,7 @@ impl App {
 
     /// Count that a document was opened, for the finder (errors are ignored).
     fn count_opening(&self, path: &Path) {
-        if !self.persist {
+        if !self.persist || crate::piped::is_piped(path) {
             return;
         }
         // A state file that cannot be read is left as it is.
@@ -791,7 +791,7 @@ impl App {
             return;
         }
         let mut manager = StateManager::load().unwrap_or_default();
-        for tab in tabs {
+        for tab in tabs.iter().filter(|t| !crate::piped::is_piped(t.path())) {
             if let Some(state) = tab.saved_state(&self.cmd_history) {
                 manager.set_state(tab.path(), state);
             }

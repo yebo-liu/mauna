@@ -21,6 +21,7 @@ wodu reads Markdown now, opens documents in tabs, and finds any file by parts of
 - Citations by citekey in Markdown (`[@smith2020]`): their details and `gz` come from Better BibTeX in the running Zotero
 - A file changed by another program is read again, and the reading position stays
 - `:e path` opens a file, with `Tab` completion; `:qa` quits with every tab
+- `wodu -` reads a document from a pipe, for example an answer from an AI agent: `claude -p "..." | wodu - --name "Title"`
 - Actions `find_file`, `find_in_folder`, `next_tab` and `previous_tab` for `[keymap.custom]`
 
 ### Changed
