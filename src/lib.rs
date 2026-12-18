@@ -9,6 +9,7 @@ pub mod config;
 pub mod document;
 pub mod equation;
 pub mod export;
+pub mod finder;
 pub mod image_extractor;
 pub mod keymap;
 pub mod layout;

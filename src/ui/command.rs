@@ -1,12 +1,13 @@
 //! The `:` command line: editing, completion and running ex commands,
 //! including `:set` options and `:write`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crossterm::event::{KeyCode, KeyEvent};
 
 use super::App;
 use crate::ansi::{export_to_ansi_with_options, AnsiOptions};
+use crate::config::expand_home;
 use crate::export::{format_as_csv, format_as_markdown, format_as_text};
 use crate::reader::Outcome;
 use crate::vim::ex::{self, Ex, LineSpec, OptKind, SetArg, OPTIONS};
@@ -586,14 +587,6 @@ fn complete_path(line: &str) -> Option<Vec<String>> {
         .collect();
     found.sort_by_key(|s| s.to_lowercase());
     Some(found)
-}
-
-/// `~/x` to the home folder.
-pub(super) fn expand_home(path: &str) -> PathBuf {
-    match (path.strip_prefix("~/"), dirs::home_dir()) {
-        (Some(rest), Some(home)) => home.join(rest),
-        _ => Path::new(path).to_path_buf(),
-    }
 }
 
 /// `line` number and its text, shortened, for mark lists.

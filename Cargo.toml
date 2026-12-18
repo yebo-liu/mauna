@@ -63,6 +63,8 @@ dirs = "5.0"
 toml = "0.9"
 unicode-width = "0.2.0"
 terminal-colorsaurus = "1.0.3"
+nucleo-matcher = "0.3"
+ignore = "0.4"
 
 # Release optimizations
 [profile.release]

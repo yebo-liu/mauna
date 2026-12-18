@@ -29,6 +29,42 @@ pub struct Config {
     pub keymap: KeymapConfig,
     #[serde(default)]
     pub display: DisplayConfig,
+    #[serde(default, skip_serializing_if = "LibraryConfig::is_empty")]
+    pub library: LibraryConfig,
+}
+
+/// [library]: where `Space f f` looks for files.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct LibraryConfig {
+    /// folders = ["~/Notes", "~/Papers"]: read with every folder below them.
+    #[serde(default)]
+    pub folders: Vec<String>,
+    /// ignore = ["old", "backup"]: names of files and folders to pass over.
+    #[serde(default)]
+    pub ignore: Vec<String>,
+}
+
+impl LibraryConfig {
+    fn is_empty(&self) -> bool {
+        self.folders.is_empty() && self.ignore.is_empty()
+    }
+
+    /// The folders, with `~` as the home folder.
+    pub fn roots(&self) -> Vec<PathBuf> {
+        self.folders.iter().map(|f| expand_home(f)).collect()
+    }
+}
+
+/// `~` and `~/x` to the home folder.
+pub fn expand_home(path: &str) -> PathBuf {
+    let rest = match path {
+        "~" => Some(""),
+        _ => path.strip_prefix("~/"),
+    };
+    match (rest, dirs::home_dir()) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => PathBuf::from(path),
+    }
 }
 
 /// [display] max_width = 100: keep the text column at most this many columns wide,
