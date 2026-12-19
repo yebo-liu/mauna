@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Figures show in their true colours. Those made for print (CMYK) came out far too bright, and those saved with the colours of a wide-gamut screen, as Mac screenshots are, a little dull
+
 ## [0.3.0] - 2026-12-18
 
 mauna is now **wodu** (我读, "I read"): another reader for Markdown already had the old name. The command is `wodu`; settings and saved reading positions are copied from mauna's folder on first run, and `MAUNA_OPENER` / `MAUNA_SOFFICE` still work beside `WODU_OPENER` / `WODU_SOFFICE`.

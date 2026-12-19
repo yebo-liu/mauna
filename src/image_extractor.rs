@@ -74,7 +74,10 @@ impl ImageExtractor {
         // Look for images in the word/media/ folder
         for i in 0..archive.len() {
             let mut file = archive.by_index(i)?;
-            let outpath = file.name().to_string(); // Clone the name to avoid borrow issues
+            // A name that cannot be read is no picture's.
+            let Ok(outpath) = file.name().map(|n| n.into_owned()) else {
+                continue;
+            };
 
             // Check if this is an image file in the media folder
             if outpath.starts_with("word/media/") && self.is_image_file(&outpath) {

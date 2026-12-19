@@ -164,7 +164,7 @@ fn rebuild(
     let mut writer = ZipWriter::new(Cursor::new(Vec::with_capacity(content.len() + 4096)));
     for i in 0..archive.len() {
         let entry = archive.by_index_raw(i)?;
-        if entry.name() == name {
+        if entry.name().is_ok_and(|n| n == name) {
             drop(entry);
             let options = SimpleFileOptions::default()
                 .compression_method(CompressionMethod::Stored)
@@ -1135,7 +1135,7 @@ mod tests {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
         for i in 0..archive.len() {
             let entry = archive.by_index_raw(i).unwrap();
-            let name = entry.name().to_string();
+            let name = entry.name().unwrap().to_string();
             if name == MAIN_DOCUMENT || extra.iter().any(|(n, _)| *n == name) {
                 continue;
             }
@@ -1246,7 +1246,7 @@ mod tests {
         let mut after = ZipArchive::new(Cursor::new(rebuilt.as_slice())).unwrap();
         assert_eq!(before.len(), after.len());
         for i in 0..before.len() {
-            let name = before.by_index(i).unwrap().name().to_string();
+            let name = before.by_index(i).unwrap().name().unwrap().to_string();
             let old = read_entry(&mut before, &name).unwrap().unwrap();
             let new = read_entry(&mut after, &name).unwrap().unwrap();
             if name == MAIN_DOCUMENT {

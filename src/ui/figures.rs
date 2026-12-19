@@ -70,11 +70,7 @@ impl Figures {
             else {
                 continue;
             };
-            let Ok(image) = image::ImageReader::open(path).and_then(|r| r.with_guessed_format())
-            else {
-                continue;
-            };
-            let Ok(mut image) = image.decode() else {
+            let Some(mut image) = super::colour::read(path) else {
                 continue;
             };
             if image.width() > MAX_PIXELS_WIDE {

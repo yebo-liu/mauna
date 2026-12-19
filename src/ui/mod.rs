@@ -3,6 +3,7 @@
 
 #[cfg(test)]
 mod app_tests;
+mod colour;
 mod command;
 mod draw;
 mod figures;
