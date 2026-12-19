@@ -7,6 +7,7 @@ use wodu::{ColorDepth, ExportFormat};
 use document::view::{view, with_notes, ViewMode};
 
 mod ansi;
+mod claude;
 mod color;
 mod config;
 mod document;
@@ -46,19 +47,19 @@ struct Cli {
     name: String,
 
     /// Start with the outline open
-    #[arg(short, long)]
+    #[arg(short, long, global = true)]
     outline: bool,
 
     /// Jump to specific page
-    #[arg(short, long)]
+    #[arg(short, long, global = true)]
     page: Option<usize>,
 
     /// Search and highlight term
-    #[arg(short, long)]
+    #[arg(short, long, global = true)]
     search: Option<String>,
 
     /// Export format
-    #[arg(long, value_enum)]
+    #[arg(long, value_enum, global = true)]
     export: Option<ExportFormat>,
 
     /// Terminal width for ANSI export (default: $COLUMNS or 80)
@@ -109,9 +110,12 @@ struct Cli {
     #[arg(long)]
     debug_terminal: bool,
 
-    /// Configuration commands
+    /// The heading to open at, for documents wodu makes itself
+    #[arg(skip)]
+    place: Option<String>,
+
     #[command(subcommand)]
-    config: Option<ConfigCommands>,
+    command: Option<Commands>,
 }
 
 impl Cli {
@@ -126,7 +130,19 @@ impl Cli {
 }
 
 #[derive(Subcommand)]
-enum ConfigCommands {
+enum Commands {
+    /// Read a conversation with Claude Code: the last one in this folder, or the one named
+    Claude {
+        /// Words of its title, the start of its id, or a .jsonl file
+        #[arg(value_name = "WHICH")]
+        which: Vec<String>,
+        /// The conversation of the Claude Code with this process number
+        #[arg(long, conflicts_with = "which")]
+        pid: Option<u32>,
+        /// Print the conversations held in this folder
+        #[arg(long, conflicts_with_all = ["which", "pid"])]
+        list: bool,
+    },
     /// Set configuration value
     Set { key: String, value: String },
     /// Get configuration value
@@ -147,8 +163,8 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    match &cli.config {
-        Some(ConfigCommands::Init) => {
+    match &cli.command {
+        Some(Commands::Init) => {
             let cfg = config::Config::default();
             cfg.save()?;
             println!(
@@ -158,14 +174,14 @@ async fn main() -> Result<()> {
             println!("Edit that file to customize keybindings. Valid presets: default, vim, less");
             return Ok(());
         }
-        Some(ConfigCommands::Set { key, value }) => {
+        Some(Commands::Set { key, value }) => {
             let mut cfg = config::Config::load()?;
             cfg.set_value(key, value)?;
             cfg.save()?;
             println!("{key} = {value}");
             return Ok(());
         }
-        Some(ConfigCommands::Get { key }) => {
+        Some(Commands::Get { key }) => {
             let cfg = config::Config::load()?;
             match cfg.get_value(key) {
                 Some(v) => println!("{v}"),
@@ -173,10 +189,25 @@ async fn main() -> Result<()> {
             }
             return Ok(());
         }
-        None => {}
+        Some(Commands::Claude { list: true, .. }) => return claude::list(),
+        Some(Commands::Claude { .. }) | None => {}
     }
 
     let cfg = config::Config::load()?;
+
+    if let Some(Commands::Claude { which, pid, .. }) = &cli.command {
+        let conversation = claude::Conversation::open(&which.join(" "), *pid)?;
+        cli.files = vec![conversation.document().to_path_buf()];
+        if cli.search.is_none() && cli.page.is_none() {
+            cli.place = conversation.newest();
+        }
+        if cli.export.is_none() {
+            conversation.follow();
+        }
+        let result = open(cli, cfg).await;
+        image_extractor::remove_run_dir();
+        return result;
+    }
 
     if let Some(dash) = cli.files.iter().position(|f| f.as_os_str() == "-") {
         cli.files[dash] = piped::read(&cli.name)?;
@@ -346,10 +377,10 @@ mod tests {
             &["wodu", "get", "keymap.preset"],
         ] {
             let cli = Cli::parse_from(args);
-            assert!(matches!(cli.config, Some(ConfigCommands::Get { .. })));
+            assert!(matches!(cli.command, Some(Commands::Get { .. })));
         }
         let cli = Cli::parse_from(["wodu", "a.docx", "b c.docx"]);
-        assert!(cli.config.is_none());
+        assert!(cli.command.is_none());
         assert_eq!(cli.files.len(), 2);
     }
 }

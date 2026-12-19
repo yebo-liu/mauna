@@ -35,17 +35,26 @@ pub fn read(name: &str) -> Result<PathBuf> {
     keep(name, &bytes)
 }
 
-fn keep(name: &str, bytes: &[u8]) -> Result<PathBuf> {
-    use std::io::Write;
+/// Keep a document for this run under `name`.
+pub fn keep(name: &str, bytes: &[u8]) -> Result<PathBuf> {
     std::fs::create_dir_all(dir())?;
     let path = dir().join(format!("{}.{}", file_stem(name), extension(bytes)));
+    replace(&path, bytes)?;
+    Ok(path)
+}
+
+/// Write `path` in one step, so that nobody reads half of it.
+pub fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let new = path.with_extension("new");
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     // What is piped may be private, and temporary folders can be shared.
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(&path)?.write_all(bytes)?;
-    Ok(path)
+    options.open(&new)?.write_all(bytes)?;
+    std::fs::rename(new, path)?;
+    Ok(())
 }
 
 /// Word's two formats are told by their first bytes; the rest is Markdown.

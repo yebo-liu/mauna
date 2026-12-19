@@ -21,6 +21,7 @@ src/
 ├── lib.rs               # Library root
 ├── config.rs            # Config file loading (~/.config/wodu/config.toml)
 ├── state.rs             # App state
+├── claude/              # `wodu claude`: Claude Code's transcripts as Markdown
 ├── ui/                  # TUI (ratatui): app and event loop, tabs, opening files, finder, pickers
 ├── finder/              # Reading folders and ranking files for the finder (no drawing)
 ├── export.rs            # Export formats: markdown, JSON, CSV, text

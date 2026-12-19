@@ -1,0 +1,682 @@
+//! What Claude Code keeps of a conversation, one JSON value a line, read as
+//! Markdown: each message typed is a heading with the answer below it. An
+//! answer is what Claude wrote after its last tool call, as in Claude Code's
+//! own focus view; thinking, tools and their output are left out.
+
+use std::collections::HashSet;
+use std::fmt::Write;
+use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+
+use jiff::{tz::TimeZone, Timestamp};
+use memchr::memmem;
+use serde_json::Value;
+
+/// Longest prompt in a heading, in characters.
+const LONGEST_HEADING: usize = 70;
+
+/// What Claude Code puts in the user's place: none of it was typed.
+const NOT_TYPED: &[&str] = &[
+    "<local-command",
+    "<bash-",
+    "<system-reminder>",
+    "Caveat:",
+    "[Request interrupted",
+];
+
+/// A conversation, read as far as its file has been written.
+pub struct Transcript {
+    path: PathBuf,
+    read_to: u64,
+    /// Lines by their id: a resumed conversation may hold some twice.
+    seen: HashSet<String>,
+    named: Option<String>,
+    named_by_claude: Option<String>,
+    folder: Option<String>,
+    turns: Vec<Turn>,
+    /// A `/command`, which is a message only when Claude answers it.
+    command: Option<Turn>,
+}
+
+struct Turn {
+    when: Option<Timestamp>,
+    prompt: String,
+    /// More than one when Claude went on by itself, as it does when work in
+    /// the background ends.
+    replies: Vec<Reply>,
+}
+
+#[derive(Default)]
+struct Reply {
+    when: Option<Timestamp>,
+    /// What was written since the last tool call.
+    text: Vec<String>,
+}
+
+impl Turn {
+    fn new(when: Option<Timestamp>, prompt: String) -> Self {
+        let replies = vec![Reply::default()];
+        Turn {
+            when,
+            prompt,
+            replies,
+        }
+    }
+}
+
+impl Transcript {
+    pub fn read(path: &Path) -> std::io::Result<Self> {
+        let mut transcript = Transcript::unread(path);
+        transcript.read_on()?;
+        Ok(transcript)
+    }
+
+    fn unread(path: &Path) -> Self {
+        Transcript {
+            path: path.to_path_buf(),
+            read_to: 0,
+            seen: HashSet::new(),
+            named: None,
+            named_by_claude: None,
+            folder: None,
+            turns: Vec::new(),
+            command: None,
+        }
+    }
+
+    /// Read what was added to the file; false when nothing was.
+    pub fn read_on(&mut self) -> std::io::Result<bool> {
+        let mut file = std::fs::File::open(&self.path)?;
+        let length = file.metadata()?.len();
+        if length < self.read_to {
+            *self = Transcript::unread(&self.path);
+        }
+        if length == self.read_to {
+            return Ok(false);
+        }
+        file.seek(SeekFrom::Start(self.read_to))?;
+        let mut file = BufReader::with_capacity(1 << 20, file);
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            let n = file.read_until(b'\n', &mut line)?;
+            // A line without its end is still being written.
+            if line.last() != Some(&b'\n') {
+                return Ok(true);
+            }
+            self.read_to += n as u64;
+            self.take_line(&line);
+        }
+    }
+
+    fn take_line(&mut self, line: &[u8]) {
+        // Most of a file is tool output and records of no use here; those
+        // are told without reading their JSON. Inside a string the quotes
+        // would be escaped.
+        let has = |what: &str| memmem::find(line, what.as_bytes()).is_some();
+        let wanted = has(r#""type":"assistant""#)
+            || has(r#"-title""#)
+            || has(r#""queued_command""#)
+            || (has(r#""type":"user""#) && !has(r#""type":"tool_result""#));
+        if !wanted {
+            return;
+        }
+        let Ok(line) = serde_json::from_slice::<Value>(line) else {
+            return;
+        };
+        if line["isSidechain"] == true {
+            return;
+        }
+        if let Some(id) = line["uuid"].as_str() {
+            if !self.seen.insert(id.to_string()) {
+                return;
+            }
+        }
+        if let Some(folder) = line["cwd"].as_str() {
+            // Claude goes to other folders too, and folders are renamed: the
+            // one the conversation is kept under counts.
+            let kept = super::kept_as(Path::new(folder));
+            let here = self.path.parent().and_then(Path::file_name);
+            if here.is_some_and(|h| h.to_string_lossy() == kept) {
+                self.folder = Some(folder.to_string());
+            } else {
+                self.folder.get_or_insert_with(|| folder.to_string());
+            }
+        }
+        let when = line["timestamp"].as_str().and_then(|t| t.parse().ok());
+        match line["type"].as_str() {
+            Some("custom-title") => self.named = words(&line["customTitle"]),
+            Some("ai-title") => self.named_by_claude = words(&line["aiTitle"]),
+            Some("user") => self.take_user(&line, when),
+            Some("assistant") => self.take_assistant(&line["message"], when),
+            Some("attachment") => {
+                // Typed while Claude was at work, and given to it there.
+                let it = &line["attachment"];
+                if it["type"] == "queued_command" && it["commandMode"] == "prompt" && is_human(it) {
+                    self.take_prompt(&it["prompt"], when);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn take_user(&mut self, line: &Value, when: Option<Timestamp>) {
+        let content = &line["message"]["content"];
+        if !is_human(line) || text_of(content).starts_with("<task-notification>") {
+            // Claude goes on by itself: what it wrote before stays.
+            self.command = None;
+            if let Some(turn) = self.turns.last_mut() {
+                if turn.replies.last().is_some_and(|r| !r.text.is_empty()) {
+                    turn.replies.push(Reply::default());
+                }
+            }
+        } else if line["isMeta"] != true && line["isCompactSummary"] != true {
+            self.take_prompt(content, when);
+        }
+    }
+
+    fn take_prompt(&mut self, content: &Value, when: Option<Timestamp>) {
+        let text = text_of(content);
+        if text.is_empty() || NOT_TYPED.iter().any(|n| text.starts_with(n)) {
+            return;
+        }
+        if text.starts_with("<command-") {
+            let name = between(&text, "<command-name>", "</command-name>").unwrap_or_default();
+            let rest = between(&text, "<command-args>", "</command-args>").unwrap_or_default();
+            let typed = format!("{name} {rest}").trim().to_string();
+            self.command = Some(Turn::new(when, typed)).filter(|t| !t.prompt.is_empty());
+            return;
+        }
+        self.command = None;
+        self.turns.push(Turn::new(when, without_tags(&text)));
+    }
+
+    fn take_assistant(&mut self, message: &Value, when: Option<Timestamp>) {
+        // What Claude Code writes itself when there is nothing to answer.
+        if text_of(&message["content"]) == "No response requested." {
+            return;
+        }
+        self.turns.extend(self.command.take());
+        let Some(reply) = self.turns.last_mut().and_then(|t| t.replies.last_mut()) else {
+            return;
+        };
+        for part in message["content"].as_array().into_iter().flatten() {
+            match part["type"].as_str() {
+                Some("text") => {
+                    let text = part["text"].as_str().unwrap_or_default().trim();
+                    if !text.is_empty() {
+                        reply.text.push(text.to_string());
+                        reply.when = when;
+                    }
+                }
+                Some("tool_use") => reply.text.clear(),
+                _ => {}
+            }
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// How many messages the user sent.
+    pub fn prompts(&self) -> usize {
+        self.turns.len()
+    }
+
+    /// Its name in Claude Code, else its first message.
+    pub fn title(&self) -> String {
+        self.named
+            .clone()
+            .or_else(|| self.named_by_claude.clone())
+            .or_else(|| self.turns.first().map(|t| heading_words(&t.prompt)))
+            .unwrap_or_else(|| "Claude Code".into())
+    }
+
+    /// When the last message was sent.
+    pub fn last_sent(&self, zone: &TimeZone) -> String {
+        self.turns
+            .last()
+            .map_or(String::new(), |t| clock(t.when, zone))
+    }
+
+    /// The heading of the newest message.
+    pub fn newest(&self, zone: &TimeZone) -> Option<String> {
+        self.turns.last().map(|t| heading(t, zone))
+    }
+
+    /// The conversation as Markdown, its times those of `zone`.
+    pub fn markdown(&self, zone: &TimeZone) -> String {
+        let count = self.turns.len();
+        let s = if count == 1 { "" } else { "s" };
+        let mut out = format!("**{}** · {count} message{s}", plain(&self.title()));
+        if let Some(folder) = &self.folder {
+            let _ = write!(
+                out,
+                " · {}",
+                plain(&from_home(folder)).replacen("\\~", "~", 1)
+            );
+        }
+        out.push('\n');
+        for (i, turn) in self.turns.iter().enumerate() {
+            let _ = write!(out, "\n# {}\n\n", plain(&heading(turn, zone)));
+            out.push_str(&quoted(&turn.prompt));
+            let answers = turn.replies.iter().filter(|r| !r.text.is_empty());
+            let mut none = true;
+            for reply in answers {
+                if !none {
+                    let _ = write!(out, "\n*{}*\n", clock(reply.when, zone));
+                }
+                none = false;
+                let _ = write!(out, "\n{}\n", below_heading(&reply.text.join("\n\n")));
+            }
+            if none && i + 1 == count {
+                out.push_str("\n*No answer yet.*\n");
+            } else if none {
+                out.push_str("\n*No answer of its own.*\n");
+            }
+        }
+        out
+    }
+}
+
+/// Not said to come from anything but the user.
+fn is_human(value: &Value) -> bool {
+    value["origin"]["kind"].as_str().unwrap_or("human") == "human"
+}
+
+fn words(value: &Value) -> Option<String> {
+    let text = value.as_str()?.split_whitespace().collect::<Vec<_>>();
+    (!text.is_empty()).then(|| text.join(" "))
+}
+
+/// The text of a message, a picture told by a word.
+fn text_of(content: &Value) -> String {
+    if let Some(text) = content.as_str() {
+        return text.trim().to_string();
+    }
+    let parts = content.as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut text = parts
+        .iter()
+        .filter_map(|p| p["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    // Claude Code writes `[Image #1]` itself for those that were pasted.
+    if !text.contains("[Image #") && parts.iter().any(|p| p["type"] == "image") {
+        text.push_str("\n[Image]");
+    }
+    text.trim().to_string()
+}
+
+fn between<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
+    let (_, rest) = text.split_once(start)?;
+    Some(rest.split_once(end)?.0.trim())
+}
+
+/// A message without what Claude Code puts around its parts: the reminders
+/// go, and of pasted text only the tags.
+fn without_tags(text: &str) -> String {
+    let mut text = text.to_string();
+    while let Some(start) = text.find("<system-reminder>") {
+        let end = "</system-reminder>";
+        let Some(length) = text[start..].find(end) else {
+            break;
+        };
+        text.replace_range(start..start + length + end.len(), "");
+    }
+    for tag in ["<pasted_content", "</pasted_content"] {
+        while let Some(start) = text.find(tag) {
+            let Some(length) = text[start..].find('>') else {
+                break;
+            };
+            text.replace_range(start..=start + length, "");
+        }
+    }
+    text.trim().to_string()
+}
+
+fn clock(when: Option<Timestamp>, zone: &TimeZone) -> String {
+    when.map_or(String::new(), |t| {
+        let t = t.to_zoned(zone.clone());
+        t.strftime("%-d %b %H:%M").to_string()
+    })
+}
+
+fn heading(turn: &Turn, zone: &TimeZone) -> String {
+    let (when, words) = (clock(turn.when, zone), heading_words(&turn.prompt));
+    if when.is_empty() {
+        words
+    } else {
+        format!("{when} · {words}")
+    }
+}
+
+/// The first words of a message.
+fn heading_words(prompt: &str) -> String {
+    let text = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= LONGEST_HEADING {
+        return text;
+    }
+    let cut: String = text.chars().take(LONGEST_HEADING - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+/// `text` for Markdown, its marks kept as they are.
+fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if "#*_`[]<>$\\=~^|&%!".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn from_home(folder: &str) -> String {
+    let rest = dirs::home_dir().and_then(|h| {
+        let rest = Path::new(folder).strip_prefix(h).ok()?;
+        Some(Path::new("~").join(rest).display().to_string())
+    });
+    rest.unwrap_or_else(|| folder.to_string())
+}
+
+/// Follows the code blocks of a text, line by line.
+#[derive(Default)]
+struct Fence(Option<(char, usize)>);
+
+impl Fence {
+    /// Whether `line` is code, or begins or ends it.
+    fn holds(&mut self, line: &str) -> bool {
+        let line = line.trim_start();
+        let mark = line.chars().next().filter(|c| "`~".contains(*c));
+        let length = mark.map_or(0, |m| line.chars().take_while(|c| *c == m).count());
+        match self.0 {
+            None if length >= 3 => self.0 = mark.map(|m| (m, length)),
+            None => return false,
+            Some((m, n)) => {
+                let ends = mark == Some(m) && length >= n && line[length..].trim().is_empty();
+                if ends {
+                    self.0 = None;
+                }
+            }
+        }
+        true
+    }
+
+    /// What ends a block that the text left open.
+    fn end(&self) -> Option<String> {
+        self.0.map(|(m, n)| m.to_string().repeat(n))
+    }
+}
+
+/// A message as a quotation, its lines as they were typed.
+fn quoted(prompt: &str) -> String {
+    let mut fence = Fence::default();
+    let mut out = String::new();
+    for line in prompt.lines() {
+        let code = fence.holds(line);
+        let line = line.trim_end();
+        if line.is_empty() {
+            out.push_str(">\n");
+        } else if code {
+            let _ = writeln!(out, "> {line}");
+        } else {
+            // Their lines are lines.
+            let _ = writeln!(out, "> {}  ", as_typed(line));
+        }
+    }
+    out
+}
+
+/// A line of a message with what would vanish in Markdown: people write
+/// `<name>` or `5%%` and mean it. Code between backticks stays as it is.
+fn as_typed(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut code = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        let link = c == '[' && chars.peek() == Some(&'[');
+        if c == '`' {
+            code = !code;
+        } else if !code && ("<$%=".contains(c) || link) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// An answer, its headings one level down so that they go under the message's.
+fn below_heading(answer: &str) -> String {
+    let mut fence = Fence::default();
+    let mut lines = Vec::new();
+    for line in answer.lines() {
+        let level = line.chars().take_while(|c| *c == '#').count();
+        let heading =
+            !fence.holds(line) && (1..6).contains(&level) && line[level..].starts_with(' ');
+        lines.push(if heading {
+            format!("#{line}")
+        } else {
+            line.to_string()
+        });
+    }
+    // Left open, it would take in all that comes after.
+    lines.extend(fence.end());
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn user(text: &str) -> Value {
+        json!({"type": "user", "timestamp": "2026-12-19T05:09:00.000Z", "cwd": "/work",
+               "message": {"role": "user", "content": text}})
+    }
+
+    fn claude(parts: Value) -> Value {
+        json!({"type": "assistant", "timestamp": "2026-12-19T05:12:00.000Z",
+               "message": {"role": "assistant", "content": parts}})
+    }
+
+    fn says(text: &str) -> Value {
+        claude(json!([{"type": "text", "text": text}]))
+    }
+
+    fn works() -> Value {
+        claude(json!([{"type": "tool_use", "name": "Bash", "input": {}}]))
+    }
+
+    fn file(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("wodu-claude-{name}-{}.jsonl", std::process::id()))
+    }
+
+    fn lines(values: &[Value]) -> String {
+        values.iter().map(|v| format!("{v}\n")).collect()
+    }
+
+    fn read(name: &str, values: &[Value]) -> Transcript {
+        let path = file(name);
+        std::fs::write(&path, lines(values)).unwrap();
+        let transcript = Transcript::read(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        transcript
+    }
+
+    fn markdown(name: &str, values: &[Value]) -> String {
+        read(name, values).markdown(&TimeZone::UTC)
+    }
+
+    #[test]
+    fn messages_are_headings_and_answers_come_after_the_last_tool() {
+        let text = markdown(
+            "plain",
+            &[
+                user("What is this?"),
+                claude(json!([{"type": "thinking", "thinking": "hm"}])),
+                says("Let me look."),
+                works(),
+                json!({"type": "user", "message": {"content": [{"type": "tool_result", "content": "x"}]}}),
+                says("A reader.\n\n# Parts\n\n```sh\n# not a heading\n```"),
+            ],
+        );
+        assert_eq!(
+            text,
+            "**What is this?** · 1 message · /work\n\n\
+             # 19 Dec 05:09 · What is this?\n\n> What is this?  \n\n\
+             A reader.\n\n## Parts\n\n```sh\n# not a heading\n```\n"
+        );
+    }
+
+    #[test]
+    fn what_nobody_typed_is_left_out() {
+        let mut meta = user("Continue from where you left off.");
+        meta["isMeta"] = json!(true);
+        let mut summary = user("This session is being continued");
+        summary["isCompactSummary"] = json!(true);
+        let mut aside = user("Look for the file");
+        aside["isSidechain"] = json!(true);
+        let t = read(
+            "typed",
+            &[
+                user("Hello"),
+                says("Hi."),
+                meta,
+                summary,
+                aside,
+                user("<local-command-stdout>ok</local-command-stdout>"),
+                user("[Request interrupted by user]"),
+                says("No response requested."),
+            ],
+        );
+        assert_eq!(t.prompts(), 1);
+        assert!(t.markdown(&TimeZone::UTC).ends_with("\nHi.\n"));
+    }
+
+    #[test]
+    fn a_message_sent_while_claude_works_counts() {
+        let queued = json!({"type": "attachment", "attachment": {"type": "queued_command",
+            "commandMode": "prompt", "prompt": "And the colours?", "origin": {"kind": "human"}}});
+        let told = json!({"type": "attachment", "attachment": {"type": "queued_command",
+            "commandMode": "task-notification", "prompt": "<task-notification>"}});
+        let text = markdown(
+            "queued",
+            &[user("Fix it"), works(), told, queued, says("Both done.")],
+        );
+        assert!(text.contains("2 messages"), "{text}");
+        assert!(text.contains("> Fix it  \n\n*No answer of its own.*\n\n# And the colours?"));
+        assert!(text.ends_with("> And the colours?  \n\nBoth done.\n"));
+    }
+
+    #[test]
+    fn what_claude_adds_by_itself_goes_below_its_answer() {
+        let mut ended = user("<task-notification>done</task-notification>");
+        ended["origin"] = json!({"kind": "task-notification"});
+        let text = markdown(
+            "goes-on",
+            &[
+                user("Release it"),
+                says("Building."),
+                ended,
+                works(),
+                says("It is out."),
+            ],
+        );
+        assert!(
+            text.ends_with("\nBuilding.\n\n*19 Dec 05:12*\n\nIt is out.\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_command_is_a_message_when_claude_answers_it() {
+        let command = |name: &str, args: &str| {
+            user(&format!(
+                "<command-message>x</command-message>\n<command-name>{name}</command-name>\n\
+                 <command-args>{args}</command-args>"
+            ))
+        };
+        let t = read(
+            "command",
+            &[
+                command("/model", ""),
+                command("/review", "the last commit"),
+                says("It is fine."),
+                command("/cost", ""),
+            ],
+        );
+        assert_eq!(t.prompts(), 1);
+        assert_eq!(
+            t.newest(&TimeZone::UTC).unwrap(),
+            "19 Dec 05:09 · /review the last commit"
+        );
+    }
+
+    #[test]
+    fn lines_that_come_twice_are_read_once() {
+        let mut hello = user("Hello");
+        hello["uuid"] = json!("a");
+        let mut again = hello.clone();
+        again["version"] = json!("2");
+        assert_eq!(read("twice", &[hello, again]).prompts(), 1);
+    }
+
+    #[test]
+    fn it_is_called_what_claude_code_calls_it() {
+        let by_claude = json!({"type": "ai-title", "aiTitle": "Say hello"});
+        let by_user = json!({"type": "custom-title", "customTitle": "greeting"});
+        let hello = user("Hello *there*");
+        assert_eq!(
+            read("t1", std::slice::from_ref(&hello)).title(),
+            "Hello *there*"
+        );
+        assert_eq!(
+            read("t2", &[hello.clone(), by_claude.clone()]).title(),
+            "Say hello"
+        );
+        assert_eq!(read("t3", &[hello, by_user, by_claude]).title(), "greeting");
+    }
+
+    #[test]
+    fn a_growing_file_is_read_on() {
+        let path = file("grows");
+        let whole = lines(&[user("Hello"), says("Hi."), user("More")]);
+        let (first, rest) = whole.split_at(whole.len() - 20);
+        std::fs::write(&path, first).unwrap();
+        let mut t = Transcript::read(&path).unwrap();
+        assert_eq!(t.prompts(), 1, "the last line is not whole yet");
+        std::fs::write(&path, format!("{first}{rest}")).unwrap();
+        assert!(t.read_on().unwrap());
+        assert_eq!(t.prompts(), 2);
+        assert!(!t.read_on().unwrap());
+        // Written anew, and shorter.
+        std::fs::write(&path, lines(&[user("Other")])).unwrap();
+        assert!(t.read_on().unwrap());
+        assert_eq!(t.title(), "Other");
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn messages_show_as_typed() {
+        let pasted = "see <name>\nand\n\n<pasted_content id=\"1\">\nlog\n</pasted_content>";
+        assert_eq!(
+            quoted(&without_tags(pasted)),
+            "> see \\<name>  \n> and  \n>\n>\n> log  \n"
+        );
+    }
+
+    #[test]
+    fn signs_in_a_message_stay() {
+        assert_eq!(
+            as_typed("a <b> `c <d>` $5 ==e== [[f]]"),
+            r"a \<b> `c <d>` \$5 \=\=e\=\= \[[f]]"
+        );
+    }
+
+    #[test]
+    fn code_left_open_ends_with_the_answer() {
+        assert_eq!(below_heading("````\n# a\n```"), "````\n# a\n```\n````");
+    }
+}

@@ -40,6 +40,8 @@ arboard = "3.3"
 # Image support
 viuer = "0.7"
 image = "0.25"
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform"] }
+memchr = "2"
 moxcms = "0.8"
 zune-core = "0.5"
 zune-jpeg = "0.5"

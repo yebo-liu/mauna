@@ -73,15 +73,25 @@ wodu                            # find one by name
 | `?` | See all the keys on one page |
 | `q` | Close. Next time the document opens where you left it |
 
-**Answers from AI agents.** They write Markdown, often more of it than is pleasant to read as it scrolls by. Pipe it in and read it as a document, with an outline, folds, search and tables that fit the window:
+**Answers from AI agents.** They write Markdown, often more of it than is pleasant to read as it scrolls by. `wodu claude` opens your conversation with Claude Code as a document, with an outline, folds, search and tables that fit the window:
 
 ```bash
-claude -p "Explain how this project is organised" | wodu - --name "How it is organised"
+wodu claude                  # the last conversation in this folder
+wodu claude --list           # the conversations held here
+wodu claude figure colours   # the one with these words in its title
 ```
 
 <div align="center">
   <img src="assets/claude.png" alt="A conversation with Claude Code: every question and the parts of each answer in the outline on the left, the table in the first answer on the right" width="800">
 </div>
+
+Each message you sent is a heading, with the answer Claude ended on below it; the tools it used and their output are left out. It opens at your newest message and grows while Claude works. `wodu claude --pid PID` opens the conversation of a running Claude Code, to bind to a key in your terminal.
+
+For any other agent, pipe the answer in:
+
+```bash
+claude -p "Explain how this project is organised" | wodu - --name "How it is organised"
+```
 
 `-` reads from a pipe, Word documents too. `--search TERM` opens at a place in the text. If an agent writes to a file instead, open that: wodu reads it again whenever it changes, and stays where you are.
 
@@ -402,6 +412,7 @@ wodu asks the terminal whether its background is light or dark and picks its fil
 
 ```bash
 wodu [OPTIONS] [FILE]...
+wodu claude [--list | --pid PID | WHICH]    # a conversation with Claude Code
 ```
 
 | Option | Description |

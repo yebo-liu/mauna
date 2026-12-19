@@ -812,7 +812,7 @@ impl App {
             search: cli.search.clone(),
             page: cli.page,
             outline: cli.outline,
-            place: None,
+            place: cli.place.clone(),
         };
         self.message = crate::document::convert::notice(Path::new(&document.metadata.file_path));
         let mut tab = self.new_tab(document, figures, startup);
