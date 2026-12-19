@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-19
+
 ### Fixed
 - Figures show in their true colours. Those made for print (CMYK) came out far too bright, and those saved with the colours of a wide-gamut screen, as Mac screenshots are, a little dull
 
