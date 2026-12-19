@@ -12,8 +12,12 @@ UP PGDN F1 C-n M-x ...), SLEEP:1.5 to pause, or literal text typed as is.
 --home sets HOME, so the app reads e.g. $HOME/Library/Application Support/
 wodu/config.toml (macOS) or $HOME/.config/wodu/config.toml (Linux) and keeps
 its saved state out of the real one. --dump prints the screen as text.
+
+Pictures are drawn as Kitty draws them: the terminal says it knows Kitty's
+graphics protocol, and the pixels the app sends are pasted where its
+placeholder characters stand. --no-graphics is a terminal without it.
 """
-import argparse, fcntl, os, pty, select, shlex, signal, struct, sys, termios, time  # noqa: E401
+import argparse, base64, fcntl, os, pty, re, select, shlex, signal, struct, sys, termios, time  # noqa: E401
 
 import pyte
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -78,6 +82,7 @@ class Term(pyte.Screen):
     def __init__(self, cols, rows, fd):
         super().__init__(cols, rows)
         self.fd = fd
+        self.images = {}
 
     def write_process_input(self, data):  # replies to ESC[6n (cursor) and ESC[c (device)
         os.write(self.fd, data.encode())
@@ -103,9 +108,79 @@ class Term(pyte.Screen):
         super().select_graphic_rendition(*out)
 
 
+PLACEHOLDER = '\U0010eeee'  # a cell of a picture; the marks on it are its row and column
+
+
+def diacritics():
+    """The marks that count 0, 1, 2... on a placeholder: kitty's
+    rowcolumn-diacritics.txt is those of Unicode 6.0 in class 230 that
+    stand alone, in order; only as many as a screen has rows are needed."""
+    return [chr(c) for c in (
+        0x305, 0x30D, 0x30E, 0x310, 0x312, 0x33D, 0x33E, 0x33F, 0x346, 0x34A, 0x34B, 0x34C, 0x350,
+        0x351, 0x352, 0x357, 0x35B, 0x363, 0x364, 0x365, 0x366, 0x367, 0x368, 0x369, 0x36A, 0x36B,
+        0x36C, 0x36D, 0x36E, 0x36F, 0x483, 0x484, 0x485, 0x486, 0x487, 0x592, 0x593, 0x594, 0x595,
+        0x597, 0x598, 0x599, 0x59C, 0x59D, 0x59E, 0x59F, 0x5A0, 0x5A1, 0x5A8, 0x5A9, 0x5AB, 0x5AC,
+        0x5AF, 0x5C4, 0x610, 0x611, 0x612, 0x613, 0x614, 0x615, 0x616, 0x617, 0x657, 0x658)]
+
+
+COUNT = {mark: n for n, mark in enumerate(diacritics())}
+
+
+class Graphics:
+    """Takes Kitty's graphics commands out of what the app writes, and answers
+    them: pyte would print them as text."""
+
+    def __init__(self, fd, screen, cell):
+        self.fd, self.screen, self.cell = fd, screen, cell
+        self.rest, self.open, self.sent = b'', None, []
+
+    def filter(self, data):
+        data, self.rest = self.rest + data, b''
+        out = []
+        while True:
+            at = data.find(b'\x1b_G')
+            if at < 0:
+                break
+            end = data.find(b'\x1b\\', at)
+            if end < 0:
+                self.rest, data = data[at:], data[:at]
+                break
+            out.append(data[:at])
+            self.command(data[at + 3:end])
+            data = data[end + 2:]
+        if not self.rest and (cut := re.search(rb'\x1b(_|\[[0-9;]*)?$', data)):
+            self.rest, data = data[cut.start():], data[:cut.start()]
+        data = b''.join(out) + data
+        if b'\x1b[16t' in data:
+            os.write(self.fd, b'\x1b[6;%d;%dt' % (self.cell[1], self.cell[0]))
+            data = data.replace(b'\x1b[16t', b'')
+        # pyte knows "save the cursor" by its older name only.
+        return data.replace(b'\x1b[s', b'\x1b7').replace(b'\x1b[u', b'\x1b8')
+
+    def command(self, body):
+        keys, _, payload = body.partition(b';')
+        keys = dict(k.split('=') for k in keys.decode().split(',') if k)
+        if keys.get('a') == 'q':
+            os.write(self.fd, b'\x1b_Gi=%s;OK\x1b\\' % keys['i'].encode())
+            return
+        if 'i' in keys:
+            self.open, self.sent = keys, []
+        if self.open is None:
+            return
+        self.sent.append(base64.b64decode(payload))
+        if keys.get('m', '0') == '0':
+            k = self.open
+            mode = {'32': 'RGBA', '24': 'RGB'}[k.get('f', '32')]
+            image = Image.frombytes(mode, (int(k['s']), int(k['v'])), b''.join(self.sent))
+            self.screen.images = {**self.screen.images, int(k['i']) & 0xFFFFFF: image.convert('RGBA')}
+            self.open = None
+
+
 def run(a, seen=None, pressed=None):
     """Play a.steps and return the last screen. `seen(screen)` is called when
-    the screen may have changed, `pressed(step)` before each step."""
+    the screen may have changed, `pressed(step)` before each step. `a.cell` is
+    a cell's size in pixels, or None for a terminal without graphics."""
+    cell = a.cell
     env = {k: v for k, v in os.environ.items() if not k.startswith(
         ('TERM_PROGRAM', 'KITTY', 'ITERM', 'WEZTERM', 'GHOSTTY', 'TMUX', 'LC_TERMINAL', 'VTE'))}
     if a.home:
@@ -120,18 +195,20 @@ def run(a, seen=None, pressed=None):
             os.execvpe(a.bin, argv, env)
         finally:
             os._exit(127)
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', a.rows, a.cols, 0, 0))
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', a.rows, a.cols, *(n * c for n, c in zip((a.cols, a.rows), cell or (0, 0)))))
     screen = Term(a.cols, a.rows, fd)
     stream = pyte.ByteStream(screen)
+    graphics = Graphics(fd, screen, cell) if cell else None
 
     def pump(secs):
         end = time.time() + secs
         while (left := end - time.time()) > 0:
             if select.select([fd], [], [], min(left, 0.05))[0]:
                 try:
-                    stream.feed(os.read(fd, 65536) or b'')
+                    data = os.read(fd, 65536) or b''
                 except OSError:  # EIO: the app has exited
                     return
+                stream.feed(graphics.filter(data) if graphics else data)
                 if seen:
                     seen(screen)
 
@@ -276,11 +353,22 @@ def render_grid(screen, fonts, cw, chh, s, cursor, contrast):
     for row in range(screen.lines):
         line = screen.buffer[row]
         skip = False
+        part = None  # the picture, and the row and column of it in the cell before
         for col in range(screen.columns):
             c = line[col]
             if skip or (c.data == '' and col > 0):
                 skip = False
                 continue  # right half of a wide character
+            if c.data[:1] == PLACEHOLDER:
+                if len(c.data) > 2:  # row, column, and the id's first byte, which is left out
+                    part = (int(c.fg, 16), COUNT[c.data[1]], COUNT[c.data[2]])
+                elif part:
+                    part = (part[0], part[1], part[2] + 1)
+                if part and part[0] in screen.images:
+                    px, py = part[2] * cw, part[1] * chh
+                    tile = screen.images[part[0]].crop((px, py, px + cw, py + chh))
+                    img.paste(tile, (col * cw, row * chh), tile)
+                continue
             # Pictographs such as 🖼️ (with VS16) are two cells wide in ratatui
             # and most terminals, but pyte gives them one: the next is stale.
             wide = col + 1 < screen.columns and c.data[:1] >= '\U0001F000'
@@ -370,6 +458,7 @@ def main():
         p.add_argument('--' + flag, type=kind, default=default, help=text)
     p.add_argument('--cursor', choices=('block', 'bar', 'none'), default='block')
     p.add_argument('--dump', action='store_true', help='print the final screen as text')
+    p.add_argument('--no-graphics', action='store_true', help='a terminal that draws no pictures')
     p.add_argument('--light', action='store_true', help='a light terminal (Solarized-like beige)')
     argv = sys.argv[1:]
     if '--args' in argv[:-1]:  # let --args take a value that starts with '-'
@@ -384,11 +473,12 @@ def main():
         ANSI_BG = {}
         a.min_contrast = 0
 
+    fonts = Fonts(round(a.font_size * a.scale), a.font)
+    cw, chh = round(fonts.styles[0].getlength('M')), round(a.line_height * a.scale)
+    a.cell = None if a.no_graphics else (cw, chh)
     screen = run(a)
     if a.dump:
         print('\n'.join(line.rstrip() for line in screen.display))
-    fonts = Fonts(round(a.font_size * a.scale), a.font)
-    cw, chh = round(fonts.styles[0].getlength('M')), round(a.line_height * a.scale)
     grid = render_grid(screen, fonts, cw, chh, a.scale, a.cursor, a.min_contrast)
     img = frame(grid, a.scale, a.title, fonts.styles[0])
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)

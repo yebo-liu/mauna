@@ -9,7 +9,7 @@
 *我读 (wǒ dú): I read.* Open a manuscript and read it: tracked changes, comments, figures and citations included, without opening Word. Open a note and follow its links to the next one. Every document has the same keys, those of Vim and of [Zotero Vim Plus](https://github.com/ZorroStardust/zotero-vim-plus).
 
 <div align="center">
-  <img src="assets/demo.gif" alt="A tour of wodu: finding a manuscript by a few letters, its changes, comments, citations and figures, then a Markdown note in a second tab" width="900">
+  <img src="assets/demo.webp" alt="A tour of wodu: finding a manuscript by a few letters, its changes, comments, citations and figures, then a Markdown note in a second tab, and a conversation with Claude Code read through its outline" width="900">
 </div>
 
 ## Why wodu
@@ -79,6 +79,10 @@ wodu                            # find one by name
 claude -p "Explain how this project is organised" | wodu - --name "How it is organised"
 ```
 
+<div align="center">
+  <img src="assets/claude.png" alt="A conversation with Claude Code: every question and the parts of each answer in the outline on the left, the table in the first answer on the right" width="800">
+</div>
+
 `-` reads from a pipe, Word documents too. `--search TERM` opens at a place in the text. If an agent writes to a file instead, open that: wodu reads it again whenever it changes, and stays where you are.
 
 ## Word manuscripts
@@ -92,11 +96,11 @@ Documents with tracked changes open in Markup: insertions in green, deletions in
 <table>
   <tr>
     <td width="50%"><img src="assets/citation.png" alt="Enter on a citation of two works lists their full references, with keys to open the DOI, show them in Zotero or copy them"></td>
-    <td width="50%"><img src="assets/figure.png" alt="A map drawn in the terminal above its caption"></td>
+    <td width="50%"><img src="assets/figure.png" alt="A shaded map with labelled transects, drawn in the text above its caption"></td>
   </tr>
   <tr>
     <td align="center"><em><code>Enter</code> on a citation: the full references</em></td>
-    <td align="center"><em><code>]f</code>: figures in place. This terminal draws them in blocks; Kitty, iTerm2 and WezTerm draw them sharp</em></td>
+    <td align="center"><em><code>]f</code>: figures in place, as sharp as the file has them in Kitty, iTerm2 and WezTerm</em></td>
   </tr>
 </table>
 
@@ -440,7 +444,7 @@ cargo test
 ./scripts/readme_shots.sh        # take the pictures above again
 ```
 
-The documents in the pictures are invented: [`demo-manuscript.docx`](assets/demo-manuscript.docx), made by [`make_demo_docx.py`](scripts/make_demo_docx.py), and the notes in [`demo-notes`](assets/demo-notes). See [CONTRIBUTING.md](CONTRIBUTING.md) to help, and [FORK.md](FORK.md) for what changed since doxx.
+The documents in the pictures are invented: [`demo-manuscript.docx`](assets/demo-manuscript.docx), made by [`make_demo_docx.py`](scripts/make_demo_docx.py), the notes in [`demo-notes`](assets/demo-notes) and the conversation in [`demo-claude`](assets/demo-claude). Only the satellite image in the manuscript is real: Farewell Spit, by NASA/GSFC/METI/ERSDAC/JAROS and the U.S./Japan ASTER Science Team, in the public domain. See [CONTRIBUTING.md](CONTRIBUTING.md) to help, and [FORK.md](FORK.md) for what changed since doxx.
 
 ## Credits
 

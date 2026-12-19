@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Play a tour of wodu in a pseudo-terminal and save it as an animated GIF.
+"""Play a tour of wodu in a pseudo-terminal and save it as an animated WebP.
 
-    uv run -q --with pyte --with pillow python3 scripts/demo_gif.py \\
-        --out assets/demo.gif --home DIR BIN
+    uv run -q --with pyte --with pillow python3 scripts/demo.py \\
+        --out assets/demo.webp --home DIR BIN
 
 readme_shots.sh runs it with the invented documents in assets/. GitHub plays a
-GIF inside the README; a video file in the repository would only be a link.
-Needs ffmpeg. The tour is TOUR below: what the caption says, the keys (as
+WebP inside the README; a video file in the repository would only be a link,
+and a GIF waits for a click where the system is set to reduce motion. The tour is TOUR below: what the caption says, the keys (as
 screenshot.py takes them), and how long to look at the result.
 """
-import argparse, copy, os, subprocess, tempfile, time  # noqa: E401
+import argparse, copy, os, time  # noqa: E401
 from types import SimpleNamespace
 
 from PIL import Image, ImageDraw
@@ -26,14 +26,18 @@ TOUR = [
     ('Esc  R', 'close them', 'ESC R', 0.5),
     (']r  Enter', 'a citation, and the full reference', ']r SLEEP:0.5 ENTER', 2.6),
     ('Esc', '', 'ESC', 0.3),
-    (']f', 'figures, in the terminal', ']f', 2.4),
+    (']f', 'figures, sharp in Kitty, iTerm2 and WezTerm', ']f', 2.4),
     ('Space f f', 'find another document', 'SPACE f f', 0.9),
     ('spit', 'a Markdown note, in a new tab', 's p i t SLEEP:0.6 ENTER', 2.6),
     (']u  Enter', 'follow a [[link]] to the next note', ']u SLEEP:0.7 ENTER', 2.0),
     ('Ctrl-o', 'and back', 'C-o', 1.4),
+    ('Space f f', 'a conversation with Claude Code, saved as Markdown', 'SPACE f f SLEEP:0.5 c l a u d e SLEEP:0.6 ENTER', 2.4),
+    ('o', 'its outline: every question, and the parts of each answer', 'o', 2.0),
+    ('j  j  Enter', 'jump to the table in the first answer', 'j SLEEP:0.2 j SLEEP:0.4 ENTER', 2.2),
+    ('Ctrl-h  j  j  j  Enter', 'to the code in the second', 'C-h SLEEP:0.3 j SLEEP:0.2 j SLEEP:0.2 j SLEEP:0.4 ENTER', 2.4),
+    ('Ctrl-h  G  k  Enter', 'and to what it says in the end', 'C-h SLEEP:0.3 G SLEEP:0.3 k SLEEP:0.4 ENTER', 2.6),
     ('Space ,', 'every open tab, the last used first', 'SPACE ,', 2.0),
-    ('Enter', 'back where you were', 'ENTER', 1.6),
-    ('o', 'the outline follows the reading', 'o', 2.6),
+    ('Enter', 'back where you were', 'ENTER', 1.8),
 ]
 
 
@@ -44,10 +48,14 @@ def main():
     p.add_argument('--home', required=True, help='fake HOME directory')
     p.add_argument('--cols', type=int, default=110)
     p.add_argument('--rows', type=int, default=32)
-    p.add_argument('--scale', type=float, default=1.0)
+    p.add_argument('--scale', type=float, default=2.0)
+    p.add_argument('--quality', type=int, default=80)
     p.add_argument('--fps', type=int, default=12)
     a = p.parse_args()
 
+    s = a.scale
+    fonts = shot.Fonts(round(15 * s))
+    cw, chh = round(fonts.styles[0].getlength('M')), round(19 * s)
     start, frames, caption = time.time(), [], [TOUR[0][:2]]
 
     def seen(screen, always=False):
@@ -61,7 +69,7 @@ def main():
         return SimpleNamespace(
             columns=screen.columns, lines=screen.lines,
             buffer={y: copy.copy(screen.buffer[y]) for y in range(screen.lines)},
-            cursor=copy.copy(screen.cursor))
+            cursor=copy.copy(screen.cursor), images=screen.images)
 
     captions = iter(TOUR)
 
@@ -70,13 +78,10 @@ def main():
 
     steps = [f'{keys} SLEEP:{hold}' for _, _, keys, hold in TOUR]
     shot.run(SimpleNamespace(bin=a.bin, doc=None, args='--images', home=a.home, cols=a.cols,
-                             rows=a.rows, steps=steps, wait=0.8, delay=0.13, settle=0.3),
+                             rows=a.rows, steps=steps, wait=0.8, delay=0.13, settle=0.3, cell=(cw, chh)),
              seen, pressed)
     end = time.time() - start
 
-    s = a.scale
-    fonts = shot.Fonts(round(15 * s))
-    cw, chh = round(fonts.styles[0].getlength('M')), round(19 * s)
     pad, bar, foot = round(12 * s), round(30 * s), round(44 * s)
     big = fonts.styles[1].font_variant(size=round(17 * s))
     small = fonts.styles[0].font_variant(size=round(15 * s))
@@ -100,28 +105,18 @@ def main():
                anchor='lm')
         return img
 
-    with tempfile.TemporaryDirectory() as tmp:
-        lines, last, n = [], None, 0
-        for i, (at, screen, said) in enumerate(frames):
-            img = draw(screen, said)
-            data = img.tobytes()
-            until = frames[i + 1][0] if i + 1 < len(frames) else end
-            if data == last:
-                lines[-1][1] += until - at
-                continue
-            last, n = data, n + 1
-            img.save(f'{tmp}/{n:04}.png')
-            lines.append([f'{n:04}.png', until - at])
-        with open(f'{tmp}/list', 'w') as f:
-            for name, secs in lines:
-                f.write(f"file '{name}'\nduration {secs:.3f}\n")
-            f.write(f"file '{lines[-1][0]}'\n")
-        subprocess.run(
-            ['ffmpeg', '-loglevel', 'error', '-y', '-f', 'concat', '-i', f'{tmp}/list', '-vf',
-             'split[a][b];[a]palettegen=stats_mode=full[p];'
-             '[b][p]paletteuse=dither=none:diff_mode=rectangle',
-             '-fps_mode', 'passthrough', a.out], check=True)
-    print(f'{a.out}: {n} frames, {end:.0f} s, {os.path.getsize(a.out) / 1e6:.1f} MB')
+    pictures, holds = [], []
+    for i, (at, screen, said) in enumerate(frames):
+        img = draw(screen, said)
+        until = frames[i + 1][0] if i + 1 < len(frames) else end
+        if pictures and img.tobytes() == pictures[-1].tobytes():
+            holds[-1] += until - at
+        else:
+            pictures.append(img)
+            holds.append(until - at)
+    pictures[0].save(a.out, save_all=True, append_images=pictures[1:], loop=0, quality=a.quality,
+                     method=4, duration=[max(round(h * 1000), 20) for h in holds])
+    print(f'{a.out}: {len(pictures)} frames, {end:.0f} s, {os.path.getsize(a.out) / 1e6:.1f} MB')
 
 
 if __name__ == '__main__':

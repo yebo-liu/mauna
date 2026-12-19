@@ -10,14 +10,14 @@ figures with captions, a table with a caption, a numbered display equation,
 inline equations, and bulleted and numbered lists.
 
 Everything in it is fictional: the site, the people, the data and the works
-cited (their DOIs use the 10.5555 test prefix). Standard library only; the
+cited (their DOIs use the 10.5555 test prefix). Only Figure 1 is real, a
+satellite image in the public domain. Standard library only; the
 WordprocessingML is written by hand.
 
     python3 scripts/make_demo_docx.py [output.docx]
 """
 
 import json
-import math
 import struct
 import sys
 import zipfile
@@ -27,6 +27,10 @@ from xml.sax.saxutils import escape, quoteattr
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = ROOT / "assets" / "demo-manuscript.docx"
+# Farewell Spit from NASA's Terra satellite, 13 February 2001, cropped: in the
+# public domain. Credit: NASA/GSFC/METI/ERSDAC/JAROS and U.S./Japan ASTER Science
+# Team. https://commons.wikimedia.org/wiki/File:Farewell_Spit.jpg
+PHOTO = ROOT / "assets" / "farewell-spit.jpg"
 
 TITLE = "Wind-driven migration of the Kestrel Spit dune field, 2015–2024"
 
@@ -71,110 +75,7 @@ def png(width, height, rgb):
     )
 
 
-def lerp(c1, c2, t):
-    return tuple(a + (b - a) * t for a, b in zip(c1, c2))
-
-
-def ramp(stops, t):
-    """Colour at `t` in 0..1 along `stops`, a list of (position, rgb)."""
-    t = min(max(t, 0.0), 1.0)
-    for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
-        if t <= p1:
-            return lerp(c0, c1, (t - p0) / (p1 - p0) if p1 > p0 else 0.0)
-    return stops[-1][1]
-
-
-def map_figure(width=600, height=300):
-    """Figure 1: a shaded elevation model of a sand spit, its lagoon and the
-    mainland marsh, with the five transects drawn across the dunes."""
-
-    def spit(x):
-        u = x / width
-        return 64 + 170 * u**1.4, 38 - 20 * u  # centre line, half-width
-
-    def coast(x):
-        return 46 + 9 * math.sin(x / 60) + 3 * math.sin(x / 17)
-
-    def creek(x, y):
-        """Distance to the nearest tidal creek winding through the marsh."""
-        return min(
-            abs(x - (110 + 140 * k + 14 * math.sin(y / 6 + k))) for k in range(4)
-        )
-
-    def elevation(x, y):
-        """Land elevation 0..1, or a negative water depth."""
-        if y < coast(x):
-            return None  # marsh, coloured on its own
-        yc, hw = spit(min(x, 560))
-        d = abs(y - yc) if x <= 560 else math.hypot(x - 560, y - yc)
-        if d < hw:
-            core = 1 - (d / hw) ** 2
-            # Transverse dune ridges, sharp crests, lower to the south-east.
-            ridge = (0.5 + 0.5 * math.sin(x / 8.5 + 1.2 * math.sin(y / 19))) ** 2
-            north = 1 - 0.5 * (x / width)
-            return core * (0.2 + 0.8 * ridge * north)
-        if y < yc:  # lagoon between spit and marsh: shallow
-            return -0.12 - 0.2 * min((d - hw) / 40, 1.0)
-        return -min((d - hw) / 110, 1.0)
-
-    grid = [[elevation(x, y) for x in range(width)] for y in range(height)]
-    land = [
-        (0.0, (238, 224, 178)),
-        (0.3, (218, 198, 130)),
-        (0.55, (156, 176, 100)),
-        (0.8, (84, 130, 74)),
-        (1.0, (36, 84, 58)),
-    ]
-    water = [(0.0, (160, 216, 222)), (0.35, (72, 152, 200)), (1.0, (22, 60, 128))]
-    marsh = [(0.0, (92, 120, 70)), (0.5, (128, 146, 86)), (1.0, (164, 160, 104))]
-
-    def value(x, y):
-        e = grid[min(max(y, 0), height - 1)][min(max(x, 0), width - 1)]
-        return 0.0 if e is None else max(e, 0.0)
-
-    rgb = bytearray(width * height * 3)
-    for y in range(height):
-        for x in range(width):
-            e = grid[y][x]
-            if e is None:
-                if creek(x, y) < 2.2:
-                    c = (120, 182, 206)
-                else:
-                    tex = 0.5 + 0.3 * math.sin(x / 5 + math.sin(y / 3)) * math.sin(y / 4)
-                    c = ramp(marsh, tex + 0.3 * (y / coast(x) - 0.5))
-            elif e >= 0:
-                # Hillshade, lit from the north-west.
-                slope = value(x + 1, y + 1) - value(x - 1, y - 1)
-                shade = min(max(1.0 - 7.0 * slope, 0.55), 1.3)
-                c = tuple(v * shade for v in ramp(land, e / 0.85))
-            else:
-                c = ramp(water, -e)
-            i = (y * width + x) * 3
-            rgb[i : i + 3] = bytes(int(min(max(v, 0), 255)) for v in c)
-
-    def rect(x0, y0, x1, y1, colour):
-        for y in range(y0, y1):
-            for x in range(x0, x1):
-                i = (y * width + x) * 3
-                rgb[i : i + 3] = bytes(colour)
-
-    # Transects T1-T5, white lines across the spit, normal to its axis.
-    for x0 in (90, 195, 300, 405, 505):
-        yc, hw = spit(x0)
-        dydx = (spit(x0 + 1)[0] - spit(x0 - 1)[0]) / 2
-        nx, ny = -dydx / math.hypot(1, dydx), 1 / math.hypot(1, dydx)
-        for s in range(-int(hw) - 4, int(hw) + 5):
-            px, py = round(x0 + s * nx), round(yc + s * ny)
-            rect(px - 1, py - 1, px + 1, py + 1, (255, 255, 255))
-
-    # Scale bar (alternating black and white) and a north arrow.
-    rect(18, 268, 142, 282, (255, 255, 255))
-    for k in range(4):
-        rect(22 + 30 * k, 272, 22 + 30 * (k + 1), 278, (20, 20, 20) if k % 2 == 0 else (255, 255, 255))
-    for y in range(14, 46):
-        half = (y - 14) * 9 // 32
-        rect(width - 30 - half, y, width - 29 + half, y + 1, (20, 20, 20))
-    return png(width, height, rgb)
+SHARP = 3  # pixels per unit of the figure's own coordinates
 
 
 MIGRATION = [3.6, 2.9, 3.8, 4.4, 4.0, 4.6, 5.8, 3.9, 3.9]  # m/yr, 2015-16 .. 2023-24
@@ -183,13 +84,14 @@ STORM_WINTERS = {5, 6}  # 2020-21 and 2021-22
 
 def bar_figure(width=600, height=300):
     """Figure 2: annual crest migration as bars, the mean as a dashed line."""
-    rgb = bytearray(b"\xff" * (width * height * 3))
+    wide, high = width * SHARP, height * SHARP
+    rgb = bytearray(b"\xff" * (wide * high * 3))
 
     def rect(x0, y0, x1, y1, colour):
-        for y in range(max(y0, 0), min(y1, height)):
-            for x in range(max(x0, 0), min(x1, width)):
-                i = (y * width + x) * 3
-                rgb[i : i + 3] = bytes(colour)
+        x0, x1 = max(x0, 0) * SHARP, min(x1, width) * SHARP
+        for y in range(max(y0, 0) * SHARP, min(y1, height) * SHARP):
+            i = y * wide * 3
+            rgb[i + x0 * 3 : i + x1 * 3] = bytes(colour) * (x1 - x0)
 
     left, right, top, bottom = 50, width - 20, 20, height - 40
     scale = (bottom - top) / 7.0  # 0..7 m/yr
@@ -211,7 +113,7 @@ def bar_figure(width=600, height=300):
         rect(x, y - 1, x + 8, y + 2, (230, 110, 30))
     rect(left, top, left + 2, bottom + 1, (40, 40, 40))  # axes
     rect(left, bottom, right, bottom + 2, (40, 40, 40))
-    return png(width, height, rgb)
+    return png(wide, high, rgb)
 
 
 # --------------------------------------------------------------------------
@@ -667,16 +569,17 @@ def body():
         "bare sand with dunes up to 9 m high; the southern half was planted with marram grass "
         "in 2013 and is now about 60 % vegetated. We divided the dune field into ",
         dele(ELIN, NOV18, "six"), ins(ELIN, NOV18, "five"),
-        " shore-normal transects, T1 in the north to T5 in the south (Fig. 1), each crossing "
-        "the full width of the dune field.",
+        " shore-normal transects, T1 in the north to T5 in the south, each crossing the full "
+        "width of the dune field. Farewell Spit in New Zealand has the same setting on a larger "
+        "scale (Fig. 1).",
     ))
-    add(p(picture("rIdImage1", "figure1.png",
-                  "Shaded elevation model of Kestrel Spit", FIG_W, FIG_H),
+    add(p(picture("rIdImage1", "figure1.jpg",
+                  "Farewell Spit, New Zealand, from space", FIG_W, FIG_H),
           jc="center", keep_next=True))
     add(p(
-        "Figure 1. Shaded elevation model of Kestrel Spit from the March 2024 survey. Colours "
-        "show elevation above mean sea level, from submerged sand (blue) to dune crests (dark "
-        "green). White lines mark transects T1 (north-west) to T5; the salt marsh is at the top.",
+        "Figure 1. Farewell Spit, New Zealand: dunes (white) along the ocean side, marsh (green) "
+        "behind them, and tidal flats cut by channels. ASTER image of 13 February 2001, "
+        "NASA/GSFC/METI/ERSDAC/JAROS and the U.S./Japan ASTER Science Team.",
         style="Caption",
     ))
 
@@ -996,7 +899,7 @@ def document_rels():
          "commentsExtended.xml"),
         ("rIdFootnotes", f"{REL}/footnotes", "footnotes.xml"),
         ("rIdEndnotes", f"{REL}/endnotes", "endnotes.xml"),
-        ("rIdImage1", f"{REL}/image", "media/figure1.png"),
+        ("rIdImage1", f"{REL}/image", "media/figure1.jpg"),
         ("rIdImage2", f"{REL}/image", "media/figure2.png"),
     ]
     out = [f'<Relationship Id="{i}" Type="{ty}" Target="{target}"/>' for i, ty, target in rels]
@@ -1043,6 +946,7 @@ def content_types():
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
         '<Default Extension="xml" ContentType="application/xml"/>'
         '<Default Extension="png" ContentType="image/png"/>'
+        '<Default Extension="jpg" ContentType="image/jpeg"/>'
         + "".join(f'<Override PartName="{n}" ContentType="{c}"/>' for n, c in overrides)
         + "</Types>"
     )
@@ -1100,7 +1004,7 @@ def build(out_path):
     with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as z:
         for name, text in parts.items():
             z.writestr(zipfile.ZipInfo(name, stamp), text.encode("utf-8"), zipfile.ZIP_DEFLATED)
-        for name, data in [("word/media/figure1.png", map_figure(FIG_W, FIG_H)),
+        for name, data in [("word/media/figure1.jpg", PHOTO.read_bytes()),
                            ("word/media/figure2.png", bar_figure(FIG_W, FIG_H))]:
             z.writestr(zipfile.ZipInfo(name, stamp), data, zipfile.ZIP_STORED)
     return out_path
